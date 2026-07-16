@@ -22,8 +22,8 @@ export function buildInitiativeSnapshot(turnKey = '') {
 
 export function buildInitiativeSection(snapshot) {
     const rolls = (snapshot?.entries || [])
-        .map(entry => `${entry.key}:${entry.roll1}/${entry.roll2}`)
+        .map(entry => `${entry.key}=${entry.roll1},${entry.roll2}`)
         .join(' ');
     if (!rolls) return '';
-    return `<initiative>${rolls} | pets use owner init; combat starts: call combat start; else ignore</initiative>`;
+    return `<initiative>2d20 each; high/low for adv/dis: ${rolls} | pets use owner init; combat starts: call combat start; else ignore</initiative>`;
 }
