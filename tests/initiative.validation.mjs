@@ -33,7 +33,7 @@ assert.deepEqual(snapshot, {
 });
 assert.equal(
     buildInitiativeSection(snapshot),
-    '<initiative>user:1/2 rax:3/4 lyra:5/6 ally:7/8 enemy:9/10 | combat starts: call combat start; else ignore</initiative>',
+    '<initiative>user:1/2 rax:3/4 lyra:5/6 ally:7/8 enemy:9/10 | pets use owner init; combat starts: call combat start; else ignore</initiative>',
 );
 
 const controllerSource = await readFile(new URL('../src/features/combatAutomation.js', import.meta.url), 'utf8');

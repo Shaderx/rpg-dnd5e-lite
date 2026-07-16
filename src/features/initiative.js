@@ -25,5 +25,5 @@ export function buildInitiativeSection(snapshot) {
         .map(entry => `${entry.key}:${entry.roll1}/${entry.roll2}`)
         .join(' ');
     if (!rolls) return '';
-    return `<initiative>${rolls} | combat starts: call combat start; else ignore</initiative>`;
+    return `<initiative>${rolls} | pets use owner init; combat starts: call combat start; else ignore</initiative>`;
 }
