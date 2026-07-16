@@ -3,8 +3,8 @@
  * Crypto-secure d20 rolling with inline display
  */
 
-import { extensionSettings, pendingDiceRoll, setPendingDiceRoll, setLastNonCombatRoll, sidekicks } from '../core/state.js';
-import { saveSettings } from '../core/persistence.js';
+import { extensionSettings, pendingDiceRoll, setPendingDiceRoll, setLastNonCombatRoll, sidekicks, combatAutomation, setCombatAutomation } from '../core/state.js';
+import { saveSettings, saveCombatAutomation } from '../core/persistence.js';
 import { MODIFIER_DEFS } from './modifiers.js';
 import { computeSidekickStats, getSidekickLevel, lookupSpellByName } from './sidekick.js';
 import {
@@ -19,6 +19,14 @@ import { characterV1 } from '../v1/core/state.js';
 import { computeCharacterStats as computeV1CharacterStats } from '../v1/features/character.js';
 import { characterV2 } from '../v2/core/characterState.js';
 import { computeV2CharacterStats } from '../v2/features/character.js';
+import {
+    clearCurrentCombatSnapshots,
+    clearCurrentSnapshotPlayerSlice,
+    getCurrentAutoSnapshot,
+    getCurrentPlayerSlice,
+    mergeCurrentCombatSnapshot,
+    setCurrentPlayerSlice,
+} from './combatAutomation.js';
 
 /**
  * Secure random roll using crypto.getRandomValues() with rejection sampling.
@@ -185,6 +193,73 @@ function rollCompanionSpec(spec) {
     };
 }
 
+function rollAutomaticGroups(groups) {
+    let entityIndex = 0;
+    return (groups || []).map((group, groupIndex) => {
+        const entities = [];
+        for (let creatureIndex = 0; creatureIndex < group.count; creatureIndex++) {
+            entityIndex++;
+            const sets = [];
+            for (let attackIndex = 0; attackIndex < group.attacks; attackIndex++) {
+                sets.push({
+                    attackIndex: attackIndex + 1,
+                    roll1: secureRoll(20),
+                    roll2: secureRoll(20),
+                    dmg: rollCombatDamageDice(),
+                });
+            }
+            entities.push({ entityIndex, creatureIndex: creatureIndex + 1, sets });
+        }
+        return {
+            groupIndex: groupIndex + 1,
+            name: group.name,
+            count: group.count,
+            attacks: group.attacks,
+            entities,
+        };
+    });
+}
+
+export function flattenAutomaticGroups(groups) {
+    return (groups || []).flatMap(group => group.entities.flatMap(entity => entity.sets.map(set => ({
+        ...set,
+        name: group.name,
+        groupIndex: group.groupIndex,
+        groupCount: group.count,
+        attacks: group.attacks,
+        entityIndex: entity.entityIndex,
+        creatureIndex: entity.creatureIndex,
+    }))));
+}
+
+export function buildAutomaticCombatSnapshot(config, turnKey = '') {
+    const companionRolls = resolveActiveCompanionRollSpecs().map(rollCompanionSpec);
+    return {
+        isAutomaticCombat: true,
+        turnKey,
+        config: JSON.parse(JSON.stringify(config)),
+        companionRolls,
+        rosterNames: companionRolls.map(companion => companion.name),
+        allyGroups: rollAutomaticGroups(config.allyGroups),
+        enemyGroups: rollAutomaticGroups(config.enemyGroups),
+        timestamp: Date.now(),
+    };
+}
+
+export function getDisplayedCombatRoll() {
+    if (combatAutomation.enabled) return mergeCurrentCombatSnapshot(getCurrentAutoSnapshot(), { includePending: true });
+    return extensionSettings.lastDiceRoll;
+}
+
+function rollManualPlayerSlice() {
+    const playerCount = Math.min(4, Math.max(1, extensionSettings.playerCount ?? 1));
+    const userRolls = Array.from({ length: playerCount }, () => ({
+        roll1: secureRoll(20),
+        roll2: secureRoll(20),
+    }));
+    return { userRolls, timestamp: Date.now() };
+}
+
 /**
  * Roll d20 sets: 2×N player + 2×N ally + 2×N enemy for advantage/disadvantage checks.
  * Each ally/enemy also gets a pre-rolled d4-d12 set for combat damage/skill use.
@@ -193,6 +268,13 @@ function rollCompanionSpec(spec) {
  * Once rolled, the roll button is locked until cleared (by user or LLM reply).
  */
 export function rollD20() {
+    if (combatAutomation.enabled) {
+        if (getCurrentPlayerSlice()) setCurrentPlayerSlice(null);
+        else setCurrentPlayerSlice(rollManualPlayerSlice());
+        setLastNonCombatRoll(null);
+        updateDiceDisplay();
+        return getDisplayedCombatRoll();
+    }
     if (extensionSettings.lastDiceRoll) return null;
 
     const playerCount = Math.min(4, Math.max(1, extensionSettings.playerCount ?? 1));
@@ -262,7 +344,7 @@ export function saveDiceRoll() {
  * Also locks/unlocks the roll button based on whether a roll is active.
  */
 export function updateDiceDisplay() {
-    const roll = extensionSettings.lastDiceRoll;
+    const roll = getDisplayedCombatRoll();
     const $result = $('#dnd-roll-result');
     const $userContainer = $('#dnd-roll-user-groups');
     const $allyContainer = $('#dnd-roll-ally-groups');
@@ -277,7 +359,7 @@ export function updateDiceDisplay() {
             ? [{ roll1: roll.roll1, roll2: roll.roll2 }] : []);
         const userCols = users.length <= 1 ? 1 : 2;
         $userContainer.css('--dnd-user-roll-cols', String(userCols));
-        $userContainer.show();
+        $userContainer.toggle(users.length > 0);
         let userHtml = '';
         for (let i = 0; i < users.length; i++) {
             const u = users[i];
@@ -290,16 +372,19 @@ export function updateDiceDisplay() {
         }
         $userContainer.html(userHtml);
 
-        const allies = roll.allyRolls ?? (roll.allyRoll1 != null
-            ? [{ roll1: roll.allyRoll1, roll2: roll.allyRoll2 }] : []);
+        const automaticAllies = flattenAutomaticGroups(roll.allyGroups);
+        const allies = automaticAllies.length > 0 ? automaticAllies : (roll.allyRolls ?? (roll.allyRoll1 != null
+            ? [{ roll1: roll.allyRoll1, roll2: roll.allyRoll2 }] : []));
         const allyCols = Math.max(1, Math.min(2, allies.length || 1));
         $allyContainer.css('--dnd-ally-roll-cols', String(allyCols));
         let allyHtml = '';
         for (let i = 0; i < allies.length; i++) {
             const a = allies[i];
-            const label = allies.length === 1 ? 'Ally' : `Ally ${i + 1}`;
+            const label = a.entityIndex
+                ? `${a.name}${a.groupCount > 1 ? ` ${a.creatureIndex}` : ''}${a.attacks > 1 ? ` ${a.attackIndex}/${a.attacks}` : ''}`
+                : (allies.length === 1 ? 'Ally' : `Ally ${i + 1}`);
             const diceTip = a.dmg ? `\nDice: ${formatDiceSetTooltip(a.dmg)}` : '';
-            allyHtml += `<div class="dnd-roll-chip dnd-roll-chip-ally" title="${label}: d20 ${a.roll1} / ${a.roll2}${diceTip}">`
+            allyHtml += `<div class="dnd-roll-chip dnd-roll-chip-ally" title="${escapeHtml(label)}: d20 ${a.roll1} / ${a.roll2}${escapeHtml(diceTip)}">`
                 + `<span class="dnd-roll-chip-val">${a.roll1}</span>`
                 + '<span class="dnd-roll-chip-sep">/</span>'
                 + `<span class="dnd-roll-chip-val">${a.roll2}</span>`
@@ -367,16 +452,19 @@ export function updateDiceDisplay() {
         $companionCount.text(companionResultCount === 1 ? '1 result' : `${companionResultCount} results`);
         $companionSection.toggle(companionHtml.length > 0);
 
-        const enemies = roll.enemyRolls ?? (roll.npcRoll1 != null
-            ? [{ roll1: roll.npcRoll1, roll2: roll.npcRoll2 }] : []);
+        const automaticEnemies = flattenAutomaticGroups(roll.enemyGroups);
+        const enemies = automaticEnemies.length > 0 ? automaticEnemies : (roll.enemyRolls ?? (roll.npcRoll1 != null
+            ? [{ roll1: roll.npcRoll1, roll2: roll.npcRoll2 }] : []));
         const enemyCols = Math.max(1, Math.min(4, enemies.length || 1));
         $enemyContainer.css('--dnd-enemy-roll-cols', String(enemyCols));
         let enemyHtml = '';
         for (let i = 0; i < enemies.length; i++) {
             const e = enemies[i];
-            const label = enemies.length === 1 ? 'Foe' : `F${i + 1}`;
+            const label = e.entityIndex
+                ? `${e.name}${e.groupCount > 1 ? ` ${e.creatureIndex}` : ''}${e.attacks > 1 ? ` ${e.attackIndex}/${e.attacks}` : ''}`
+                : (enemies.length === 1 ? 'Foe' : `F${i + 1}`);
             const diceTip = e.dmg ? `\nDice: ${formatDiceSetTooltip(e.dmg)}` : '';
-            enemyHtml += `<div class="dnd-roll-chip dnd-roll-chip-enemy" title="${label}: d20 ${e.roll1} / ${e.roll2}${diceTip}">`
+            enemyHtml += `<div class="dnd-roll-chip dnd-roll-chip-enemy" title="${escapeHtml(label)}: d20 ${e.roll1} / ${e.roll2}${escapeHtml(diceTip)}">`
                 + `<span class="dnd-roll-chip-val">${e.roll1}</span>`
                 + '<span class="dnd-roll-chip-sep">/</span>'
                 + `<span class="dnd-roll-chip-val">${e.roll2}</span>`
@@ -385,8 +473,8 @@ export function updateDiceDisplay() {
         $enemyContainer.html(enemyHtml);
         $enemyContainer.toggle(enemies.length > 0);
 
-        $result.show();
-        $rollBtn.addClass('dnd-roll-locked');
+        $result.toggle(users.length > 0 || allies.length > 0 || enemies.length > 0);
+        $rollBtn.toggleClass('dnd-roll-locked', !combatAutomation.enabled || users.length > 0);
     } else {
         $result.hide();
         $userContainer.css('--dnd-user-roll-cols', '1');
@@ -405,6 +493,7 @@ export function updateDiceDisplay() {
     updateAllyCountLabel();
     updateEnemyCountLabel();
     updateModifierDisplay();
+    updateCombatAutomationUI();
 }
 
 export function updatePlayerCountLabel() {
@@ -416,19 +505,115 @@ export function updatePlayerCountLabel() {
  * Update the ally count label text to reflect current setting.
  */
 export function updateAllyCountLabel() {
+    if (combatAutomation.enabled) {
+        updateAutomaticSideLabel('ally');
+        return;
+    }
     const count = Math.min(8, Math.max(0, extensionSettings.allyCount ?? 1));
     $('#dnd-ally-count-val').text(count);
+    $('#dnd-ally-count-unit').text(' Ally');
 }
 
 export function updateEnemyCountLabel() {
+    if (combatAutomation.enabled) {
+        updateAutomaticSideLabel('enemy');
+        return;
+    }
     const count = Math.min(16, Math.max(0, extensionSettings.enemyCount ?? 1));
     $('#dnd-enemy-count-val').text(count);
+    $('#dnd-enemy-count-unit').text(' Foe');
+}
+
+function canEditAutomaticSide(side) {
+    const groups = side === 'enemy' ? combatAutomation.enemyGroups : combatAutomation.allyGroups;
+    const fallback = side === 'enemy' ? 'Enemy' : 'Ally';
+    return groups.length === 0 || (groups.length === 1 && groups[0].name === fallback);
+}
+
+function updateAutomaticSideLabel(side) {
+    const groups = side === 'enemy' ? combatAutomation.enemyGroups : combatAutomation.allyGroups;
+    const singular = side === 'enemy' ? 'Foe' : 'Ally';
+    const totalCreatures = groups.reduce((sum, group) => sum + group.count, 0);
+    const totalSets = groups.reduce((sum, group) => sum + group.count * group.attacks, 0);
+    const uniform = groups.length <= 1;
+    const attacks = groups[0]?.attacks || 1;
+    const unit = uniform ? ` ${singular} x${attacks}` : ` ${singular} · ${totalSets} sets`;
+    $(`#dnd-${side}-count-val`).text(totalCreatures);
+    $(`#dnd-${side}-count-unit`).text(unit);
+    $(`#dnd-${side}-minus, #dnd-${side}-plus`).prop('disabled', !canEditAutomaticSide(side));
+}
+
+export function adjustAutomaticGroupCount(side, delta) {
+    if (!combatAutomation.enabled || !canEditAutomaticSide(side)) return false;
+    const field = side === 'enemy' ? 'enemyGroups' : 'allyGroups';
+    const fallback = side === 'enemy' ? 'Enemy' : 'Ally';
+    const groups = combatAutomation[field].length
+        ? combatAutomation[field].map(group => ({ ...group }))
+        : [{ name: fallback, count: 0, attacks: 1 }];
+    const setLimit = side === 'enemy' ? 64 : 32;
+    const max = Math.min(side === 'enemy' ? 16 : 8, Math.floor(setLimit / (groups[0]?.attacks || 1)));
+    groups[0].count = Math.min(max, Math.max(0, groups[0].count + delta));
+    const next = { ...combatAutomation, [field]: groups };
+    setCombatAutomation(next);
+    saveCombatAutomation(next);
+    updateDiceDisplay();
+    return true;
+}
+
+export function setCombatAutomationEnabled(enabled) {
+    clearCurrentCombatSnapshots();
+    if (enabled) {
+        const next = {
+            enabled: true,
+            enemyGroups: [{ name: 'Enemy', count: Math.min(16, Math.max(0, extensionSettings.enemyCount ?? 1)), attacks: 1 }],
+            allyGroups: [{ name: 'Ally', count: Math.min(8, Math.max(0, extensionSettings.allyCount ?? 1)), attacks: 1 }],
+        };
+        extensionSettings.lastDiceRoll = null;
+        setPendingDiceRoll(null);
+        setCombatAutomation(next);
+        saveCombatAutomation(next);
+        saveSettings();
+    } else {
+        const next = { enabled: false, enemyGroups: [], allyGroups: [] };
+        setCombatAutomation(next);
+        saveCombatAutomation(next);
+    }
+    updateDiceDisplay();
+}
+
+export function toggleCombatAutomation() {
+    setCombatAutomationEnabled(!combatAutomation.enabled);
+}
+
+export function updateCombatAutomationUI() {
+    const active = combatAutomation.enabled;
+    const $button = $('#dnd-roll-btn');
+    const $toggle = $('#dnd-combat-auto-toggle');
+    $button.toggleClass('dnd-combat-auto-active', active);
+    $toggle.attr('aria-pressed', String(active));
+    $toggle.attr('title', active
+        ? 'Auto combat rolls ON — click to return to manual'
+        : 'Manual combat rolls — click to auto-roll each turn');
+    $toggle.find('i').toggleClass('fa-lock', active).toggleClass('fa-lock-open', !active);
+    if (!active) {
+        $('#dnd-ally-minus, #dnd-ally-plus, #dnd-enemy-minus, #dnd-enemy-plus').prop('disabled', false);
+    }
 }
 
 /**
  * Clear the last dice roll.
  */
 export function clearDiceRoll() {
+    if (combatAutomation.enabled) {
+        if (getCurrentPlayerSlice()) setCurrentPlayerSlice(null);
+        else clearCurrentSnapshotPlayerSlice();
+        updateDiceDisplay();
+        return;
+    }
+    clearLegacyDiceRoll();
+}
+
+export function clearLegacyDiceRoll() {
     extensionSettings.lastDiceRoll = null;
     extensionSettings.lastModifierRolls = {};
     setPendingDiceRoll(null);

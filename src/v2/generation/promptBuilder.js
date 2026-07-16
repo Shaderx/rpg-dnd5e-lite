@@ -132,13 +132,21 @@ export function buildV2InventorySection() {
  */
 export function buildToolInstructionsSection() {
     const ms = extensionSettings.milestoneXP;
+    const hasSidekickTool = !!(sidekicks && sidekicks.some(sk => sk.enabled));
+    const trackedState = hasSidekickTool
+        ? 'quests, inventory, sidekick inventory, or combat tracking'
+        : 'quests, inventory, or combat tracking';
+    const availableTools = hasSidekickTool
+        ? 'quest, inventory, sidekick_inventory, combat'
+        : 'quest, inventory, combat';
     const rewardsEx = ms
         ? '"rewards":{"gold":200,"items":["Manticore Hide"]}'
         : '"rewards":{"xp":500,"gold":200,"items":["Manticore Hide"]}';
     const msNote = ms ? '\n- Milestone campaign: no XP tracking.' : '';
 
     return `<game_state_actions>
-When quest or inventory changes occur, output a JSON action block at the END of your response.
+When ${trackedState} changes occur, output a JSON action block at the END of your response.
+Available tools: ${availableTools}.
 Format: <details><summary>game_actions</summary>[...actions...]</details>
 Each object needs "tool" + "action". [#N] from lists above = "index" for existing entries.
 
@@ -201,9 +209,17 @@ charges: modify charges on a magic item:
   {"tool":"inventory","action":"charges","index":1,"op":"reduce","value":3}
   ops: set (absolute), reduce (subtract), increase (add), reset (restore to value)
 
+== COMBAT TRACKING (tool:"combat") ==
+Groups are generic enemies/allies only; named roster creatures are tracked automatically. Changes affect the next turn's rolls.
+start: {"tool":"combat","action":"start","enemies":[{"name":"Manticore","count":1,"attacks":3}],"allies":[]}
+add: {"tool":"combat","action":"add","side":"enemy","name":"Kobold","count":2,"attacks":1}
+modify [#N]: {"tool":"combat","action":"modify","side":"enemy","index":1,"count":1,"attacks":2}
+  count 0 removes that group.
+end: {"tool":"combat","action":"end"}
+
 ${buildSidekickInventoryInstructions()}== RULES ==${msNote}
 - Only output game_actions when state actually changed. Omit entirely if nothing changed.
-- In update actions, only include fields whose values are changing. Never echo back unchanged fields.
+- In update/modify actions, only include fields whose values are changing. Never echo back unchanged fields.
 - Do NOT mention game_actions in prose. It is invisible metadata. You will not see previous turn game_actions.
 - Quest description is the original briefing. Never overwrite it on update. Put evolving progress in notes instead.
 - Equipment type auto-resolves stats from D&D database. Only 1 armor + 1 shield can be equipped.

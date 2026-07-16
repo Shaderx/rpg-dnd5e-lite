@@ -5,7 +5,7 @@
 
 import { extensionSettings, quests, headerInfo } from '../core/state.js';
 import { hasCurrency, formatCurrencyStrip, formatCurrencyTitle, buildCurrencyOmniHtml } from '../features/currencyParser.js';
-import { rollD20, updateDiceDisplay, clearDiceRoll, formatDiceSetTooltip, formatCompanionDiceTooltip, formatCompanionDiceSummary } from '../features/dice.js';
+import { rollD20, updateDiceDisplay, clearDiceRoll, formatDiceSetTooltip, formatCompanionDiceTooltip, formatCompanionDiceSummary, flattenAutomaticGroups, getDisplayedCombatRoll } from '../features/dice.js';
 import { applyWeatherVisuals } from '../features/weatherVisuals.js';
 
 // ─── Helpers ────────────────────────────────────────────────
@@ -681,7 +681,7 @@ function renderStripDice($container) {
     const $clearBtn = $widget.find('.dnd-strip-dice-clear');
     const $rollBtn = $widget.find('.dnd-strip-dice-roll');
 
-    const roll = extensionSettings.lastDiceRoll;
+    const roll = getDisplayedCombatRoll();
     if (roll) {
         const users = roll.userRolls ?? (roll.roll1 != null
             ? [{ roll1: roll.roll1, roll2: roll.roll2 }] : []);
@@ -694,20 +694,10 @@ function renderStripDice($container) {
         $r1.text(firstUser.roll1).attr('title', `You 1st: ${firstUser.roll1}${extraTip}`);
         $r2.text(firstUser.roll2).attr('title', `You 2nd: ${firstUser.roll2}${extraTip}`);
 
-        const allies = roll.allyRolls ?? (roll.allyRoll1 != null
-            ? [{ roll1: roll.allyRoll1, roll2: roll.allyRoll2 }] : []);
+        const automaticAllies = flattenAutomaticGroups(roll.allyGroups);
+        const allies = automaticAllies.length > 0 ? automaticAllies : (roll.allyRolls ?? (roll.allyRoll1 != null
+            ? [{ roll1: roll.allyRoll1, roll2: roll.allyRoll2 }] : []));
         let allyHtml = '';
-        for (let i = 0; i < allies.length; i++) {
-            const a = allies[i];
-            const label = allies.length === 1 ? 'Ally' : `Ally ${i + 1}`;
-            const diceTip = a.dmg ? `\nDice: ${formatDiceSetTooltip(a.dmg)}` : '';
-            allyHtml += `<div class="dnd-strip-dice-row dnd-strip-dice-row-ally" title="${label}: d20 ${a.roll1} / ${a.roll2}${diceTip}">`
-                + `<span class="dnd-strip-dice-row-label">${label}</span>`
-                + `<span class="dnd-strip-dice-result dnd-strip-dice-ally">${a.roll1}</span>`
-                + '<span class="dnd-strip-dice-sep">/</span>'
-                + `<span class="dnd-strip-dice-result dnd-strip-dice-ally">${a.roll2}</span>`
-                + '</div>';
-        }
         for (const companion of (roll.companionRolls || [])) {
             const setCount = companion.sets?.length || 0;
             for (let i = 0; i < setCount; i++) {
@@ -733,14 +723,32 @@ function renderStripDice($container) {
                     + '</div>';
             }
         }
+        for (let i = 0; i < allies.length; i++) {
+            const a = allies[i];
+            const rawLabel = a.entityIndex
+                ? `${a.name}${a.groupCount > 1 ? ` ${a.creatureIndex}` : ''}${a.attacks > 1 ? ` ${a.attackIndex}/${a.attacks}` : ''}`
+                : (allies.length === 1 ? 'Ally' : `Ally ${i + 1}`);
+            const label = escapeAttr(rawLabel);
+            const diceTip = a.dmg ? `\nDice: ${formatDiceSetTooltip(a.dmg)}` : '';
+            allyHtml += `<div class="dnd-strip-dice-row dnd-strip-dice-row-ally" title="${label}: d20 ${a.roll1} / ${a.roll2}${diceTip}">`
+                + `<span class="dnd-strip-dice-row-label">${label}</span>`
+                + `<span class="dnd-strip-dice-result dnd-strip-dice-ally">${a.roll1}</span>`
+                + '<span class="dnd-strip-dice-sep">/</span>'
+                + `<span class="dnd-strip-dice-result dnd-strip-dice-ally">${a.roll2}</span>`
+                + '</div>';
+        }
         $allyRows.html(allyHtml);
 
-        const enemies = roll.enemyRolls ?? (roll.npcRoll1 != null
-            ? [{ roll1: roll.npcRoll1, roll2: roll.npcRoll2 }] : []);
+        const automaticEnemies = flattenAutomaticGroups(roll.enemyGroups);
+        const enemies = automaticEnemies.length > 0 ? automaticEnemies : (roll.enemyRolls ?? (roll.npcRoll1 != null
+            ? [{ roll1: roll.npcRoll1, roll2: roll.npcRoll2 }] : []));
         let enemyHtml = '';
         for (let i = 0; i < enemies.length; i++) {
             const e = enemies[i];
-            const label = enemies.length === 1 ? 'Foe' : `F${i + 1}`;
+            const rawLabel = e.entityIndex
+                ? `${e.name}${e.groupCount > 1 ? ` ${e.creatureIndex}` : ''}${e.attacks > 1 ? ` ${e.attackIndex}/${e.attacks}` : ''}`
+                : (enemies.length === 1 ? 'Foe' : `F${i + 1}`);
+            const label = escapeAttr(rawLabel);
             const diceTip = e.dmg ? `\nDice: ${formatDiceSetTooltip(e.dmg)}` : '';
             enemyHtml += `<div class="dnd-strip-dice-row dnd-strip-dice-row-enemy" title="${label}: d20 ${e.roll1} / ${e.roll2}${diceTip}">`
                 + `<span class="dnd-strip-dice-row-label">${label}</span>`
@@ -751,7 +759,7 @@ function renderStripDice($container) {
         }
         $enemyRows.html(enemyHtml);
 
-        $clearBtn.show();
+        $clearBtn.toggle(!roll.config || users.length > 0);
     } else {
         $r1.text('--').attr('title', '');
         $r2.text('--').attr('title', '');

@@ -176,6 +176,39 @@ export function setEquipmentItemCache(val) { equipmentItemCache = val; }
 export let pendingDiceRoll = null;
 export function setPendingDiceRoll(val) { pendingDiceRoll = val; }
 
+export function normalizeCombatAutomation(value) {
+    const normalizeGroups = (groups, fallbackName, maxCount, maxSets) => {
+        if (!Array.isArray(groups)) return [];
+        let remainingSets = maxSets;
+        return groups.slice(0, maxSets).map(group => {
+            const attacks = Number.isInteger(group?.attacks)
+                ? Math.min(8, Math.max(1, group.attacks))
+                : 1;
+            const requestedCount = Number.isInteger(group?.count)
+                ? Math.min(maxCount, Math.max(0, group.count))
+                : 0;
+            const count = Math.min(requestedCount, Math.floor(remainingSets / attacks));
+            remainingSets -= count * attacks;
+            return {
+                name: typeof group?.name === 'string' && group.name.trim()
+                ? group.name.replace(/[\x00-\x1f\x7f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || fallbackName
+                : fallbackName,
+                count,
+                attacks,
+            };
+        }).filter(group => group.count > 0);
+    };
+    return {
+        enabled: value?.enabled === true,
+        enemyGroups: normalizeGroups(value?.enemyGroups, 'Enemy', 16, 64),
+        allyGroups: normalizeGroups(value?.allyGroups, 'Ally', 8, 32),
+    };
+}
+
+// Per-chat combat auto-roll configuration. Generated dice remain in memory only.
+export let combatAutomation = normalizeCombatAutomation(null);
+export function setCombatAutomation(value) { combatAutomation = normalizeCombatAutomation(value); }
+
 // Random event state: per-chat cooldown, last roll result, and event history.
 export let eventCooldown = 0;
 export function setEventCooldown(val) { eventCooldown = val; }

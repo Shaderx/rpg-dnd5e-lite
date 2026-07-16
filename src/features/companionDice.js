@@ -151,7 +151,7 @@ export function deriveCreatureKey(name) {
 export function allocateUniqueCreatureKeys(specs) {
     // These bases can produce existing player/manual roll prefixes. Keep the
     // companion naming scheme, but suffix them before prompt formatting.
-    const used = new Set(['user', 'ally']);
+    const used = new Set(['user', 'ally', 'enemy', 'enem']);
     return (specs || []).map(spec => {
         const base = deriveCreatureKey(spec.name);
         let key = base;

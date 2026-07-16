@@ -202,6 +202,7 @@
                     <button id="dnd-roll-btn" class="dnd-roll-btn" title="Roll d20 sets (Player + Allies + active companions + Enemies)">
                         <span id="dnd-player-minus" class="dnd-roll-count-btn dnd-roll-count-minus" title="Decrease player d20 sets">−</span>
                         <i class="fa-solid fa-dice-d20 dnd-roll-btn-icon"></i>
+                        <span id="dnd-combat-auto-toggle" class="dnd-combat-auto-toggle" role="button" tabindex="0" aria-pressed="false" title="Manual combat rolls — click to auto-roll each turn"><i class="fa-solid fa-lock-open"></i></span>
                         <span id="dnd-player-plus" class="dnd-roll-count-btn dnd-roll-count-plus" title="Increase player d20 sets">+</span>
                         <span class="dnd-roll-count-display"><span id="dnd-player-count-val">1</span> You</span>
                         <span class="dnd-roll-delete-overlay" aria-hidden="true"><i class="fa-solid fa-xmark"></i></span>
@@ -209,12 +210,12 @@
                     <div class="dnd-count-stack">
                         <div class="dnd-count-control dnd-count-control-ally" title="Number of ally d20 sets to roll">
                             <button id="dnd-ally-minus" class="dnd-count-btn">−</button>
-                            <span class="dnd-count-label"><span id="dnd-ally-count-val">1</span> Ally</span>
+                            <span class="dnd-count-label"><span id="dnd-ally-count-val">1</span><span id="dnd-ally-count-unit"> Ally</span></span>
                             <button id="dnd-ally-plus" class="dnd-count-btn">+</button>
                         </div>
                         <div class="dnd-count-control dnd-count-control-enemy" title="Number of enemy d20 sets to roll">
                             <button id="dnd-enemy-minus" class="dnd-count-btn">−</button>
-                            <span class="dnd-count-label"><span id="dnd-enemy-count-val">1</span> Foe</span>
+                            <span class="dnd-count-label"><span id="dnd-enemy-count-val">1</span><span id="dnd-enemy-count-unit"> Foe</span></span>
                             <button id="dnd-enemy-plus" class="dnd-count-btn">+</button>
                         </div>
                     </div>

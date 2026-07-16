@@ -5,8 +5,8 @@
 
 import { getContext, renderExtensionTemplateAsync } from '../../../extensions.js';
 import { eventSource, event_types, saveSettingsDebounced } from '../../../../script.js';
-import { extensionName, extensionSettings, chatAttributes, chatAttributeSchema, defaultAttributeSchema, buildDefaultAttributes, spellTrackerDisabled, setSpellTrackerDisabled, sendAttributesOnRoll, setSendAttributesOnRoll, spellInjectEnabled, setSpellInjectEnabled, sidekickSlotsEnabled, setSidekickSlotsEnabled, autoLongRestEnabled, setAutoLongRestEnabled, character, sidekicks, headerInfo, lastEventRoll, lastNonCombatRoll, migrateSettingsToMode } from './src/core/state.js';
-import { saveSettings, loadSettings, loadQuests, loadInventory, loadSpellLog, saveAttributes, loadAttributes, saveSpellTrackerDisabled, loadSpellTrackerDisabled, saveSendAttributesOnRoll, loadSendAttributesOnRoll, saveSpellInjectEnabled, loadSpellInjectEnabled, saveSidekickSlotsEnabled, loadSidekickSlotsEnabled, saveAutoLongRest, loadAutoLongRest, loadSpellbook, loadCharacter, saveSidekicks, loadSidekicks, loadRandomEventState, saveRandomEventState, loadAutoBackgrounds } from './src/core/persistence.js';
+import { extensionName, extensionSettings, chatAttributes, chatAttributeSchema, defaultAttributeSchema, buildDefaultAttributes, spellTrackerDisabled, setSpellTrackerDisabled, sendAttributesOnRoll, setSendAttributesOnRoll, spellInjectEnabled, setSpellInjectEnabled, sidekickSlotsEnabled, setSidekickSlotsEnabled, autoLongRestEnabled, setAutoLongRestEnabled, character, sidekicks, headerInfo, lastEventRoll, lastNonCombatRoll, migrateSettingsToMode, combatAutomation } from './src/core/state.js';
+import { saveSettings, loadSettings, loadQuests, loadInventory, loadSpellLog, saveAttributes, loadAttributes, saveSpellTrackerDisabled, loadSpellTrackerDisabled, saveSendAttributesOnRoll, loadSendAttributesOnRoll, saveSpellInjectEnabled, loadSpellInjectEnabled, saveSidekickSlotsEnabled, loadSidekickSlotsEnabled, saveAutoLongRest, loadAutoLongRest, loadSpellbook, loadCharacter, saveSidekicks, loadSidekicks, loadRandomEventState, saveRandomEventState, loadAutoBackgrounds, loadCombatAutomation } from './src/core/persistence.js';
 import { importSpellbook, clearSpellbook, ensureSpellData, clearSpellbookCache } from './src/features/spellbook.js';
 import { renderSpellbook, hideSpellTooltip } from './src/rendering/spellbook.js';
 import { fetchClassIndex, fetchClassData, listClasses, getSubclasses, saveCharacterConfig, clearCharacter, ensureCharacterData } from './src/features/character.js';
@@ -21,7 +21,7 @@ import { renderQuests, addQuestFromInput } from './src/rendering/quests.js';
 import { renderInventory, addInventoryItemFromInput } from './src/rendering/inventory.js';
 import { renderSpellLog, addSpellFromInput, addRestFromButton, addShortRestFromButton, addDispelFromButton, addDropConcFromButton, hardRefreshSpellLogFromButton } from './src/rendering/spellLog.js';
 import { refreshSpellLog, hardRefreshSpellLog } from './src/features/spellTracker.js';
-import { rollD20, updateDiceDisplay, clearDiceRoll, addDamageDie, removeDamageDie, updateDamageDisplay, clearDamageRoll, toggleModifier, updateModifierDisplay, updatePlayerCountLabel, updateAllyCountLabel, updateEnemyCountLabel, renderModifierButtons } from './src/features/dice.js';
+import { rollD20, updateDiceDisplay, clearDiceRoll, clearLegacyDiceRoll, addDamageDie, removeDamageDie, updateDamageDisplay, clearDamageRoll, toggleModifier, updateModifierDisplay, updatePlayerCountLabel, updateAllyCountLabel, updateEnemyCountLabel, renderModifierButtons, toggleCombatAutomation, adjustAutomaticGroupCount } from './src/features/dice.js';
 import { refreshHeaderFromChat, updateHeaderFromMessage } from './src/features/headerParser.js';
 import { updateStripWidgets, updateHeaderWidgets, getOmniWidgetSizes, DEFAULT_OMNI_WIDGET_SIZES, updateMinimap, openBgZoomModal, setupBgZoomInteractions, teardownBgZoomInteractions } from './src/ui/desktop.js';
 import { setupMobileFab } from './src/ui/mobile.js';
@@ -47,7 +47,7 @@ import { CREATURE_TYPES as V1_CREATURE_TYPES, ABILITY_KEYS as V1_ABILITY_KEYS, A
 import './src/v2/core/state.js';
 import { loadV2Quests, loadV2Inventory, getChatDataVersion, loadV2Companions } from './src/v2/core/persistence.js';
 import { hasV1DataToMigrate, executeV2Migration } from './src/v2/core/migration.js';
-import { parseAndApplyGameActions, hasGameActionBackup, revertGameActions } from './src/v2/tools/inlineParser.js';
+import { parseAndApplyGameActions, hasGameActionBackup, revertGameActions, clearGameActionBackup } from './src/v2/tools/inlineParser.js';
 import { renderV2Quests } from './src/v2/rendering/quests.js';
 import { openQuestEditModal } from './src/v2/rendering/questModal.js';
 import { renderV2Inventory, addV2InventoryItemFromInput } from './src/v2/rendering/inventory.js';
@@ -95,6 +95,7 @@ function togglePower() {
         loadSpellInjectEnabled();
         loadSidekickSlotsEnabled();
         loadAutoLongRest();
+        loadCombatAutomation();
         refreshHeaderFromChat();
         if (!spellTrackerDisabled) refreshSpellLog();
         renderQuests();
@@ -2292,7 +2293,7 @@ function onMessageReceived(messageIndex) {
     if (!message || message.is_user) return;
 
     // Auto-reset dice rolls after every LLM reply so old rolls don't carry over
-    clearDiceRoll();
+    clearLegacyDiceRoll();
     clearDamageRoll();
     updateStripWidgets();
 
@@ -2312,6 +2313,8 @@ function onMessageReceived(messageIndex) {
     if (extensionSettings.v2Enabled) {
         parseAndApplyGameActions(message.mes);
         updateV2RevertButton();
+        updateDiceDisplay();
+        updateStripWidgets();
     }
 
     // Re-save event state so it survives SillyTavern's own chat_metadata save
@@ -2345,6 +2348,8 @@ function onMessageSwiped(messageIndex) {
         revertGameActions();
         parseAndApplyGameActions(message.mes);
         updateV2RevertButton();
+        updateDiceDisplay();
+        updateStripWidgets();
     }
 }
 
@@ -2353,6 +2358,8 @@ function onMessageSwiped(messageIndex) {
 function onChatChanged() {
     if (!extensionSettings.enabled) return;
 
+    clearGameActionBackup();
+    loadCombatAutomation();
     loadAttributes();
     loadQuests();
     loadInventory();
@@ -2849,14 +2856,11 @@ function applyV1PanelVisibility() {
     const legacySpellbook = document.getElementById('dnd-spellbook-container');
     if (legacySpellbook) legacySpellbook.style.display = charActive ? 'none' : '';
 
-    // V1/V2 has attributes on the char sheet — hide attr editor button and force-disable attr injection
+    // V1/V2 has attributes on the char sheet, so hide the legacy editor. Keep
+    // the per-chat injection preference: prompt generation suppresses it only in V2.
     const attrBtn = document.getElementById('dnd-open-attr-editor');
     if (attrBtn) attrBtn.style.display = charActive ? 'none' : '';
 
-    if (charActive) {
-        setSendAttributesOnRoll(false);
-        saveSendAttributesOnRoll(false);
-    }
 }
 
 // ─── V2 mode ─────────────────────────────────────────────────
@@ -3045,6 +3049,7 @@ async function initUI() {
     loadSpellInjectEnabled();
     loadSidekickSlotsEnabled();
     loadAutoLongRest();
+    loadCombatAutomation();
     loadSpellLog();
     loadAutoBackgrounds();
     refreshHeaderFromChat();
@@ -3182,11 +3187,25 @@ async function initUI() {
 
     // Dice — expanded panel roll button
     $('#dnd-roll-btn').on('click', () => {
-        if (extensionSettings.lastDiceRoll) {
+        if (combatAutomation.enabled) {
+            rollD20();
+        } else if (extensionSettings.lastDiceRoll) {
             clearDiceRoll();
         } else {
             rollD20();
         }
+        updateStripWidgets();
+    });
+    $('#dnd-combat-auto-toggle').on('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleCombatAutomation();
+        updateStripWidgets();
+    }).on('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        toggleCombatAutomation();
         updateStripWidgets();
     });
     $('#dnd-player-minus').on('click', function (e) {
@@ -3207,11 +3226,13 @@ async function initUI() {
 
     // Ally count +/- controls (clamped 0–8)
     $('#dnd-ally-minus').on('click', () => {
+        if (combatAutomation.enabled) { adjustAutomaticGroupCount('ally', -1); updateStripWidgets(); return; }
         extensionSettings.allyCount = Math.max(0, (extensionSettings.allyCount ?? 1) - 1);
         saveSettings();
         updateAllyCountLabel();
     });
     $('#dnd-ally-plus').on('click', () => {
+        if (combatAutomation.enabled) { adjustAutomaticGroupCount('ally', 1); updateStripWidgets(); return; }
         extensionSettings.allyCount = Math.min(8, (extensionSettings.allyCount ?? 1) + 1);
         saveSettings();
         updateAllyCountLabel();
@@ -3220,11 +3241,13 @@ async function initUI() {
 
     // Enemy count +/- controls (clamped 0–16)
     $('#dnd-enemy-minus').on('click', () => {
+        if (combatAutomation.enabled) { adjustAutomaticGroupCount('enemy', -1); updateStripWidgets(); return; }
         extensionSettings.enemyCount = Math.max(0, (extensionSettings.enemyCount ?? 1) - 1);
         saveSettings();
         updateEnemyCountLabel();
     });
     $('#dnd-enemy-plus').on('click', () => {
+        if (combatAutomation.enabled) { adjustAutomaticGroupCount('enemy', 1); updateStripWidgets(); return; }
         extensionSettings.enemyCount = Math.min(16, (extensionSettings.enemyCount ?? 1) + 1);
         saveSettings();
         updateEnemyCountLabel();
@@ -3727,9 +3750,9 @@ async function initUI() {
         $('#dnd-setting-strip-widgets').prop('checked', extensionSettings.stripWidgetsEnabled);
         $('#dnd-setting-position').val(extensionSettings.panelPosition || 'right');
         $('#dnd-setting-injection-depth').val(extensionSettings.injectionDepth ?? 0);
-        const v1Active = extensionSettings.v1Enabled;
+        const v2Active = extensionSettings.v2Enabled;
         const $sendAttrLabel = $('#dnd-setting-send-attributes').closest('.dnd-toggle-label');
-        if (v1Active) {
+        if (v2Active) {
             $sendAttrLabel.hide();
         } else {
             $sendAttrLabel.show();

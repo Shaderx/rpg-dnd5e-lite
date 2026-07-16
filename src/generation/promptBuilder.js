@@ -9,6 +9,7 @@ import { RARITY_LABELS, normalizeRarity } from '../features/inventoryRarity.js';
 import { formatLevel, schoolName } from '../features/spellbook.js';
 import { extractSpellCasts, actionLabels } from '../features/spellTracker.js';
 import { MODIFIER_DEFS } from '../features/modifiers.js';
+import { resolveActiveCompanionRollSpecs } from '../features/dice.js';
 import { computeSidekickStats, getSidekickLevel, getModStr, SIDEKICK_TYPES, SKILL_LABELS, ALL_SKILLS, calculateHireCost, getSpellDamageInfo, buildSpellAnnotation, buildSidekickCombatNotes, lookupFeatByName, strip5eMarkup, lookupSpellByName, getSidekickAttunedCount, SIDEKICK_MAX_ATTUNEMENT } from '../features/sidekick.js';
 import { compressCombatNote } from './compress.js';
 import { getSpellDamageInfo as getV1SpellDamageInfo, lookupSpellSync as lookupSpellSyncV1, ordinal } from '../v1/features/spells.js';
@@ -275,6 +276,15 @@ function fmtDiceSet(diceSet, prefix = '') {
     return ['d4', 'd6', 'd8', 'd10', 'd12'].map(k => `${prefix}${k}=${diceSet[k]}`).join(', ');
 }
 
+/** Build a compact, always-available list of active named roster creatures. */
+export function buildRosterSection() {
+    const names = resolveActiveCompanionRollSpecs()
+        .map(spec => String(spec.name || '').replace(/[\x00-\x1f\x7f<>]/g, ' ').replace(/\s+/g, ' ').trim())
+        .filter(Boolean);
+    const uniqueNames = [...new Set(names)];
+    return `<roster>${uniqueNames.join(', ') || 'none'}</roster>`;
+}
+
 function fmtCompanionDiceSet(diceSet, prefix = '') {
     if (!diceSet) return '';
     const parts = [];
@@ -295,16 +305,17 @@ function fmtCompanionDiceSet(diceSet, prefix = '') {
  * Pool dice and modifiers are included here when a combat d20 is active,
  * but on their own they flow through the non-combat path instead.
  */
-export function buildCombatDiceSection() {
-    const roll = extensionSettings.lastDiceRoll;
-    if (!roll) return '';
+export function buildCombatDiceSection(explicitRoll = undefined) {
+    const roll = explicitRoll === undefined ? extensionSettings.lastDiceRoll : explicitRoll;
+    const isAutomatic = !!roll?.isAutomaticCombat;
+    if (!roll && !isAutomatic) return '';
 
     const poolDice = extensionSettings.lastDamageRoll;
     const mods = extensionSettings.lastModifierRolls || {};
     const hasModifiers = Object.keys(mods).length > 0;
 
     const userName = getContext().name1 || 'User';
-    const includeAttrs = sendAttributesOnRoll;
+    const includeAttrs = sendAttributesOnRoll && (extensionSettings.mode === 'legacy' || extensionSettings.mode === 'v1');
     const companionRolls = Array.isArray(roll.companionRolls) ? roll.companionRolls : [];
     const lines = ['<dice>', '[Combat: use these pre-rolled values, the rolls are for this turn only, if any missing use an average roll]'];
 
@@ -312,75 +323,26 @@ export function buildCombatDiceSection() {
         lines.push('Each named roll set is independently available; use or ignore it according to the narrative and stat block. Later-numbered sets may cover additional actions.');
     }
 
+    if (isAutomatic) {
+        const formatGroups = (groups, fallback) => (groups || []).length
+            ? groups.map((group, index) => `[#${index + 1}] ${group.name || fallback} ${group.count}x${group.attacks}`).join(', ')
+            : 'none';
+        lines.push(`Combat tracking: ON | allies=${formatGroups(roll.config?.allyGroups, 'Ally')} | enemies=${formatGroups(roll.config?.enemyGroups, 'Enemy')}`);
+    }
+
     if (includeAttrs) {
         lines.push(`Attributes: ${buildAttributesString()}`);
     }
 
-    if (roll) {
-        const users = roll.userRolls ?? (roll.roll1 != null
-            ? [{ roll1: roll.roll1, roll2: roll.roll2 }] : []);
-        if (users.length > 0) {
-            for (let i = 0; i < users.length; i++) {
-                const u = users[i];
-                const n = i + 1;
-                const tag = users.length === 1 ? userName : `${userName} ${n}`;
-                const prefix = n === 1 ? 'user_' : `user${n}_`;
-                lines.push(`${tag}: ${prefix}d20_1=${u.roll1}, ${prefix}d20_2=${u.roll2}`);
-            }
-        }
-        const allies = roll.allyRolls ?? (roll.allyRoll1 != null
-            ? [{ roll1: roll.allyRoll1, roll2: roll.allyRoll2 }] : []);
-        if (allies.length > 0) {
-            for (let i = 0; i < allies.length; i++) {
-                const a = allies[i];
-                const n = i + 1;
-                const tag = allies.length === 1 ? 'Ally' : `Ally ${n}`;
-                const prefix = `ally${n}_`;
-                let line = `${tag}: ${prefix}d20_1=${a.roll1}, ${prefix}d20_2=${a.roll2}`;
-                if (a.dmg) line += ` | dice: ${fmtDiceSet(a.dmg, prefix)}`;
-                lines.push(line);
-            }
-        }
-        const companions = companionRolls;
-        if (companions.length > 0) {
-            for (const companion of companions) {
-                const sets = Array.isArray(companion.sets) ? companion.sets : [];
-                const entries = [];
-                for (let i = 0; i < sets.length; i++) {
-                    const set = sets[i];
-                    const n = i + 1;
-                    const prefix = sets.length === 1 ? `${companion.key}_` : `${companion.key}${n}_`;
-                    const ordinal = sets.length === 1 ? '' : `${n}/${sets.length}: `;
-                    let line = `${ordinal}${prefix}d20_1=${set.roll1}, ${prefix}d20_2=${set.roll2}`;
-                    const dice = fmtCompanionDiceSet(set.dice, prefix);
-                    if (dice) line += ` | dice: ${dice}`;
-                    entries.push(line);
-                }
-                for (const spell of companion.spellDice || []) {
-                    const prefix = `${companion.key}_${spell.key}_`;
-                    const dice = fmtCompanionDiceSet(spell.dice, prefix);
-                    if (dice) entries.push(`${spell.name}: ${dice}`);
-                }
-                if (entries.length === 1) {
-                    lines.push(`${companion.name}: ${entries[0]}`);
-                } else if (entries.length > 1) {
-                    lines.push(`${companion.name}:`);
-                    lines.push(...entries.map(entry => `  ${entry}`));
-                }
-            }
-        }
-        const enemies = roll.enemyRolls ?? (roll.npcRoll1 != null
-            ? [{ roll1: roll.npcRoll1, roll2: roll.npcRoll2 }] : []);
-        if (enemies.length > 0) {
-            for (let i = 0; i < enemies.length; i++) {
-                const e = enemies[i];
-                const n = i + 1;
-                const tag = enemies.length === 1 ? 'Enemy' : `Enemy ${n}`;
-                const prefix = `enemy${n}_`;
-                let line = `${tag}: ${prefix}d20_1=${e.roll1}, ${prefix}d20_2=${e.roll2}`;
-                if (e.dmg) line += ` | dice: ${fmtDiceSet(e.dmg, prefix)}`;
-                lines.push(line);
-            }
+    const users = roll.userRolls ?? (roll.roll1 != null
+        ? [{ roll1: roll.roll1, roll2: roll.roll2 }] : []);
+    if (users.length > 0) {
+        for (let i = 0; i < users.length; i++) {
+            const u = users[i];
+            const n = i + 1;
+            const tag = users.length === 1 ? userName : `${userName} ${n}`;
+            const prefix = n === 1 ? 'user_' : `user${n}_`;
+            lines.push(`${tag}: ${prefix}d20_1=${u.roll1}, ${prefix}d20_2=${u.roll2}`);
         }
     }
 
@@ -398,6 +360,75 @@ export function buildCombatDiceSection() {
             if (!def || !modRoll) continue;
             const desc = def.prompt.replace(/\{user\}/g, userName);
             lines.push(`- ${desc} Rolled ${modRoll.formula}: ${modRoll.rolls.join(' + ')} = ${modRoll.total}.`);
+        }
+    }
+
+    for (const companion of companionRolls) {
+        const sets = Array.isArray(companion.sets) ? companion.sets : [];
+        const entries = [];
+        for (let i = 0; i < sets.length; i++) {
+            const set = sets[i];
+            const n = i + 1;
+            const prefix = sets.length === 1 ? `${companion.key}_` : `${companion.key}${n}_`;
+            const ordinal = sets.length === 1 ? '' : `${n}/${sets.length}: `;
+            let line = `${ordinal}${prefix}d20_1=${set.roll1}, ${prefix}d20_2=${set.roll2}`;
+            const dice = fmtCompanionDiceSet(set.dice, prefix);
+            if (dice) line += ` | dice: ${dice}`;
+            entries.push(line);
+        }
+        for (const spell of companion.spellDice || []) {
+            const prefix = `${companion.key}_${spell.key}_`;
+            const dice = fmtCompanionDiceSet(spell.dice, prefix);
+            if (dice) entries.push(`${spell.name}: ${dice}`);
+        }
+        if (entries.length === 1) {
+            lines.push(`${companion.name}: ${entries[0]}`);
+        } else if (entries.length > 1) {
+            lines.push(`${companion.name}:`);
+            lines.push(...entries.map(entry => `  ${entry}`));
+        }
+    }
+
+    const appendAutomaticGroups = (groups, side) => {
+        for (const group of groups || []) {
+            for (const entity of group.entities || []) {
+                for (const set of entity.sets || []) {
+                    const prefix = set.attackIndex === 1
+                        ? `${side}${entity.entityIndex}_`
+                        : `${side}${entity.entityIndex}a${set.attackIndex}_`;
+                    const creatureLabel = group.count > 1 ? `${group.name} ${entity.creatureIndex}` : group.name;
+                    const label = group.attacks > 1 ? `${creatureLabel} ${set.attackIndex}/${group.attacks}` : creatureLabel;
+                    lines.push(`${label}: ${prefix}d20_1=${set.roll1}, ${prefix}d20_2=${set.roll2} | dice: ${fmtDiceSet(set.dmg, prefix)}`);
+                }
+            }
+        }
+    };
+
+    if (isAutomatic) {
+        appendAutomaticGroups(roll.allyGroups, 'ally');
+        appendAutomaticGroups(roll.enemyGroups, 'enemy');
+    } else {
+        const allies = roll.allyRolls ?? (roll.allyRoll1 != null
+            ? [{ roll1: roll.allyRoll1, roll2: roll.allyRoll2 }] : []);
+        for (let i = 0; i < allies.length; i++) {
+            const a = allies[i];
+            const n = i + 1;
+            const tag = allies.length === 1 ? 'Ally' : `Ally ${n}`;
+            const prefix = `ally${n}_`;
+            let line = `${tag}: ${prefix}d20_1=${a.roll1}, ${prefix}d20_2=${a.roll2}`;
+            if (a.dmg) line += ` | dice: ${fmtDiceSet(a.dmg, prefix)}`;
+            lines.push(line);
+        }
+        const enemies = roll.enemyRolls ?? (roll.npcRoll1 != null
+            ? [{ roll1: roll.npcRoll1, roll2: roll.npcRoll2 }] : []);
+        for (let i = 0; i < enemies.length; i++) {
+            const e = enemies[i];
+            const n = i + 1;
+            const tag = enemies.length === 1 ? 'Enemy' : `Enemy ${n}`;
+            const prefix = `enemy${n}_`;
+            let line = `${tag}: ${prefix}d20_1=${e.roll1}, ${prefix}d20_2=${e.roll2}`;
+            if (e.dmg) line += ` | dice: ${fmtDiceSet(e.dmg, prefix)}`;
+            lines.push(line);
         }
     }
 

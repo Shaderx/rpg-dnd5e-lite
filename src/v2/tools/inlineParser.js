@@ -6,15 +6,19 @@
  */
 
 import { v2Quests, v2Inventory, setV2Quests, setV2Inventory } from '../core/state.js';
-import { sidekicks, setSidekicks } from '../../core/state.js';
+import { sidekicks, setSidekicks, combatAutomation, setCombatAutomation } from '../../core/state.js';
 import { saveV2Quests, saveV2Inventory } from '../core/persistence.js';
-import { saveSidekicks } from '../../core/persistence.js';
+import { saveSidekicks, saveCombatAutomation } from '../../core/persistence.js';
 import { renderV2Quests } from '../rendering/quests.js';
 import { renderV2Inventory } from '../rendering/inventory.js';
 import { renderSidekickCards } from '../../rendering/sidekick.js';
 import { handleQuestAction } from './questTool.js';
 import { handleInventoryAction } from './inventoryTool.js';
 import { handleSidekickInventoryAction } from './sidekickInventoryTool.js';
+import { handleCombatAction } from './combatTool.js';
+import { captureCombatControllerState, getCombatChatKey, restoreCombatControllerState } from '../../features/combatAutomation.js';
+import { updateDiceDisplay } from '../../features/dice.js';
+import { updateStripWidgets } from '../../ui/desktop.js';
 
 const GAME_ACTIONS_REGEX = /<details>\s*<summary>game_actions<\/summary>([\s\S]*?)<\/details>/i;
 
@@ -76,9 +80,12 @@ export function parseAndApplyGameActions(messageText) {
 
     // Snapshot current state before applying any changes
     _backup = {
+        chatKey: getCombatChatKey(),
         quests: JSON.parse(JSON.stringify(v2Quests)),
         inventory: JSON.parse(JSON.stringify(v2Inventory)),
         sidekicks: JSON.parse(JSON.stringify(sidekicks)),
+        combatAutomation: JSON.parse(JSON.stringify(combatAutomation)),
+        combatController: captureCombatControllerState(),
     };
 
     for (const action of actions) {
@@ -103,6 +110,11 @@ export function parseAndApplyGameActions(messageText) {
                         args.rarity = normalizeRarityValue(args.rarity);
                     }
                     response = handleSidekickInventoryAction(args);
+                    break;
+                case 'combat':
+                    response = handleCombatAction(args);
+                    updateDiceDisplay();
+                    updateStripWidgets();
                     break;
                 default:
                     response = `Unknown tool: ${tool}`;
@@ -141,6 +153,10 @@ export function hasGameActionBackup() {
  */
 export function revertGameActions() {
     if (!_backup) return false;
+    if (_backup.chatKey !== getCombatChatKey()) {
+        _backup = null;
+        return false;
+    }
 
     setV2Quests(_backup.quests);
     setV2Inventory(_backup.inventory);
@@ -155,7 +171,17 @@ export function revertGameActions() {
         renderSidekickCards();
     }
 
+    setCombatAutomation(_backup.combatAutomation);
+    saveCombatAutomation(_backup.combatAutomation);
+    restoreCombatControllerState(_backup.combatController);
+    updateDiceDisplay();
+    updateStripWidgets();
+
     console.log('[D&D 5e V2] Reverted to pre-parse backup');
     _backup = null;
     return true;
+}
+
+export function clearGameActionBackup() {
+    _backup = null;
 }

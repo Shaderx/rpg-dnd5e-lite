@@ -5,7 +5,7 @@
 
 import { getContext } from '../../../../../extensions.js';
 import { saveSettingsDebounced, chat_metadata, saveChatDebounced } from '../../../../../../script.js';
-import { extensionName, extensionSettings, defaultAttributeSchema, buildDefaultAttributes, setChatAttributes, setChatAttributeSchema, setQuests, setInventory, setSpellLog, setSpellTrackerDisabled, setSendAttributesOnRoll, setSpellInjectEnabled, setSidekickSlotsEnabled, setAutoLongRestEnabled, setSpellbook, setCharacter, setSidekicks, eventCooldown, lastEventRoll, eventLog, setEventCooldown, setLastEventRoll, setEventLog, setAutoBackgrounds } from './state.js';
+import { extensionName, extensionSettings, defaultAttributeSchema, buildDefaultAttributes, setChatAttributes, setChatAttributeSchema, setQuests, setInventory, setSpellLog, setSpellTrackerDisabled, setSendAttributesOnRoll, setSpellInjectEnabled, setSidekickSlotsEnabled, setAutoLongRestEnabled, setSpellbook, setCharacter, setSidekicks, eventCooldown, lastEventRoll, eventLog, setEventCooldown, setLastEventRoll, setEventLog, setAutoBackgrounds, setCombatAutomation, normalizeCombatAutomation } from './state.js';
 import { migrateInventoryRarity, INVENTORY_RARITY_VERSION, normalizeRarity } from '../features/inventoryRarity.js';
 
 /**
@@ -47,6 +47,18 @@ export function loadSettings() {
         saveSettings();
     }
     loadAttributes();
+}
+
+export function saveCombatAutomation(value) {
+    if (!chat_metadata) return;
+    chat_metadata.dnd5e_combatAutomation = normalizeCombatAutomation(value);
+    saveChatDebounced();
+}
+
+export function loadCombatAutomation() {
+    const normalized = normalizeCombatAutomation(chat_metadata?.dnd5e_combatAutomation);
+    setCombatAutomation(normalized);
+    return normalized;
 }
 
 /**

@@ -134,8 +134,8 @@ assert.equal(casterSpec.spellDice.some(s => s.name === 'Swift Quiver'), false);
 
 const keyed = allocateUniqueCreatureKeys([
     { name: 'Fang' }, { name: 'Fang Wolf' }, { name: 'Shadow Fang' }, { name: 'Bartholomew' },
-    { name: 'User' }, { name: 'Ally' },
+    { name: 'User' }, { name: 'Ally' }, { name: 'Enemy' },
 ]);
-assert.deepEqual(keyed.map(entry => entry.key), ['fang', 'fangb', 'shad', 'bart', 'userb', 'allyb']);
+assert.deepEqual(keyed.map(entry => entry.key), ['fang', 'fangb', 'shad', 'bart', 'userb', 'allyb', 'enemb']);
 
 console.log('companionDice validation: all assertions passed');
