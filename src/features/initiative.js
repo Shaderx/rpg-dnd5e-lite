@@ -7,7 +7,8 @@ function rollEntry(key) {
 }
 
 export function buildInitiativeSnapshot(turnKey = '') {
-    const roster = resolveActiveCompanionRollSpecs();
+    const roster = resolveActiveCompanionRollSpecs()
+        .filter(spec => spec.source === 'sidekick');
     return {
         turnKey,
         entries: [

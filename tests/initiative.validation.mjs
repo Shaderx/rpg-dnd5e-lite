@@ -9,7 +9,12 @@ function secureRoll(sides) {
     return nextRoll++;
 }
 function resolveActiveCompanionRollSpecs() {
-    return [{ name: 'Rax', key: 'rax' }, { name: 'Lyra Ashwood', key: 'lyra' }];
+    return [
+        { name: 'Rax', key: 'rax', source: 'sidekick' },
+        { name: 'Lyra Ashwood', key: 'lyra', source: 'sidekick' },
+        { name: 'Echo', key: 'echo', source: 'v2-companion' },
+        { name: 'Fang', key: 'fang', source: 'character-companion' },
+    ];
 }
 ${initiativeSource.replace(/^import .*;\r?\n/gm, '')}
 `;
