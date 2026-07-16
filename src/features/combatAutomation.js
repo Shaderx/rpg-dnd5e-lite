@@ -7,6 +7,7 @@ import { getContext } from '../../../../../extensions.js';
 
 const autoSnapshots = new Map();
 const playerSlices = new Map();
+const initiativeSnapshots = new Map();
 
 function clone(value) {
     return value == null ? value : JSON.parse(JSON.stringify(value));
@@ -43,6 +44,16 @@ export function getOrCreateCurrentAutoSnapshot(factory) {
     if (existing?.turnKey === turnKey) return existing.snapshot;
     const snapshot = factory(turnKey);
     autoSnapshots.set(chatKey, { turnKey, snapshot });
+    return snapshot;
+}
+
+export function getOrCreateCurrentInitiativeSnapshot(factory) {
+    const chatKey = getCombatChatKey();
+    const turnKey = getCurrentCombatTurnKey();
+    const existing = initiativeSnapshots.get(chatKey);
+    if (existing?.turnKey === turnKey) return existing.snapshot;
+    const snapshot = factory(turnKey);
+    initiativeSnapshots.set(chatKey, { turnKey, snapshot });
     return snapshot;
 }
 

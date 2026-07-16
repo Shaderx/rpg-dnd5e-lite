@@ -220,7 +220,7 @@ end: {"tool":"combat","action":"end"}
 ${buildSidekickInventoryInstructions()}== RULES ==${msNote}
 - Only output game_actions when state actually changed. Omit entirely if nothing changed.
 - In update/modify actions, only include fields whose values are changing. Never echo back unchanged fields.
-- Do NOT mention game_actions in prose. It is invisible metadata. You will not see previous turn game_actions.
+- Do NOT mention game_actions in prose. It is invisible metadata.
 - Quest description is the original briefing. Never overwrite it on update. Put evolving progress in notes instead.
 - Equipment type auto-resolves stats from D&D database. Only 1 armor + 1 shield can be equipped.
 - No gold/currency in inventory. Track items only.

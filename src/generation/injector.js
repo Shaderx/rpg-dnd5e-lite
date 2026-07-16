@@ -15,7 +15,8 @@ import { buildV2QuestSection, buildV2InventorySection, buildToolInstructionsSect
 import { buildV2CharacterSection } from '../v2/generation/characterPrompt.js';
 import { revertGameActions } from '../v2/tools/inlineParser.js';
 import { buildAutomaticCombatSnapshot } from '../features/dice.js';
-import { claimCurrentPlayerSlice, getOrCreateCurrentAutoSnapshot, mergeCurrentCombatSnapshot } from '../features/combatAutomation.js';
+import { buildInitiativeSection, buildInitiativeSnapshot } from '../features/initiative.js';
+import { claimCurrentPlayerSlice, getOrCreateCurrentAutoSnapshot, getOrCreateCurrentInitiativeSnapshot, mergeCurrentCombatSnapshot } from '../features/combatAutomation.js';
 
 const LEGACY_KEYS = [
     'dnd5e-quests',
@@ -42,13 +43,17 @@ export function clearExtensionPrompts() {
  * Empty sections are omitted entirely.
  */
 function buildConsolidatedPrompt(options) {
-    const { combatDice, nonCombatDice, randomEvent, randomEventRole } = options;
+    const { initiative, combatDice, nonCombatDice, randomEvent, randomEventRole } = options;
     const sections = [];
     const isCombat = !!combatDice;
 
     // 1. Compact active roster identity — always available, even outside combat.
     const rosterSection = buildRosterSection();
     if (rosterSection) sections.push(rosterSection);
+
+    // Compact readiness only while combat tracking is off. It is independent
+    // of combat dice so a spontaneous opening action can use it immediately.
+    if (initiative) sections.push(initiative);
 
     // 2. Character (V1 or V2 system)
     if (extensionSettings.mode === 'v2') {
@@ -146,6 +151,11 @@ export function onGenerationStarted(type) {
 
     const depth = extensionSettings.injectionDepth ?? 0;
 
+    const initiative = combatAutomation.enabled
+        ? ''
+        : buildInitiativeSection(getOrCreateCurrentInitiativeSnapshot(turnKey =>
+            buildInitiativeSnapshot(turnKey)));
+
     // Select/create auto rolls only after a regenerate has reverted its prior
     // game_actions. Manual player rolls are a separate, optional turn slice.
     let selectedCombatRoll;
@@ -203,7 +213,7 @@ export function onGenerationStarted(type) {
     }
 
     // Build and inject consolidated prompt
-    const mainPrompt = buildConsolidatedPrompt({ combatDice, nonCombatDice, randomEvent, randomEventRole });
+    const mainPrompt = buildConsolidatedPrompt({ initiative, combatDice, nonCombatDice, randomEvent, randomEventRole });
     if (mainPrompt) {
         setExtensionPrompt('dnd5e-main', mainPrompt, extension_prompt_types.IN_CHAT, depth, false, extension_prompt_roles.USER);
     } else {
