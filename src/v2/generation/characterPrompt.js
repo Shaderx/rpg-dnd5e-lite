@@ -9,7 +9,7 @@ import { computeV2CharacterStats } from '../features/character.js';
 import { computeFreeCastUsage, formatFreeCastPromptTag } from '../features/freeCastTracker.js';
 import { ABILITY_KEYS, ABILITY_LABELS } from '../core/constants.js';
 import { v2Companions } from '../core/state.js';
-import { extensionSettings, spellLog } from '../../core/state.js';
+import { extensionSettings, spellLog, spellInjectEnabled } from '../../core/state.js';
 import { compressCombatNote } from '../../generation/compress.js';
 
 /**
@@ -144,7 +144,9 @@ export function buildV2CharacterSection(options = {}) {
         lines.push(`Spellcasting (${sc.abilityLabel}): Attack +${sc.attackMod}, Save DC ${sc.saveDC}`);
 
         if (stats.annotatedCantrips?.length > 0) {
-            const cantripStr = stats.annotatedCantrips.map(c => c.annotation).join(', ');
+            const cantripStr = stats.annotatedCantrips
+                .map(c => spellInjectEnabled ? c.name : c.annotation)
+                .join(', ');
             lines.push(`  Cantrips: ${cantripStr}`);
         }
 
@@ -160,7 +162,7 @@ export function buildV2CharacterSection(options = {}) {
             for (const sp of stats.annotatedSpells) {
                 const lv = sp.info?.spellLevel ?? 1;
                 if (!byLevel[lv]) byLevel[lv] = [];
-                let entry = sp.annotation;
+                let entry = spellInjectEnabled ? sp.name : sp.annotation;
                 if (sp.extraFreeCast) entry += formatFreeCastPromptTag(sp.extraFreeCast, freeCastUsage, sp.name);
                 if (sp.extraSource) entry += ` (${sp.extraSource})`;
                 byLevel[lv].push(entry);

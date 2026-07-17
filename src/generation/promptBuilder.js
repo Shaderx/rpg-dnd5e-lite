@@ -14,6 +14,7 @@ import { computeSidekickStats, getSidekickLevel, getModStr, SIDEKICK_TYPES, SKIL
 import { compressCombatNote } from './compress.js';
 import { getSpellDamageInfo as getV1SpellDamageInfo, lookupSpellSync as lookupSpellSyncV1, ordinal } from '../v1/features/spells.js';
 import { parseSpellAttackCount } from '../features/spellScaling.js';
+import { lookupCompactSpell } from '../data/compactSpells.js';
 import {
     getActiveEffectsList,
     getActiveConcentrationSpell,
@@ -551,33 +552,157 @@ export function buildActiveSpellsSection() {
         lines.push('[Active and current-turn spells — precalculated values, do not recalculate]');
 
         for (const { spell, cast } of matched) {
-            const ritualTag = spell.meta?.ritual ? ', ritual' : '';
-            const levelSchool = spell.level === 0
-                ? `${schoolName(spell.school)} cantrip${ritualTag}`
-                : `${formatLevel(spell.level)} ${schoolName(spell.school)}${ritualTag}`;
-
+            const compact = lookupCompactSpell(spell.name);
             lines.push('');
-            lines.push(`► ${spell.name} (${levelSchool})`);
 
-            if (cast.castLevel != null) {
-                lines.push(`  Slot: ${ordinal(cast.castLevel)}-level${cast.extras ? ` | ${cast.extras}` : ''}`);
-            } else if (cast.extras) {
-                lines.push(`  Notes: ${cast.extras}`);
+            if (compact) {
+                lines.push(...buildCompactSpellBlock(compact, spell, cast, characterLevel, charSpellBonuses));
+            } else {
+                lines.push(...buildCdnFallbackBlock(spell, cast, characterLevel, charSpellBonuses));
             }
-
-            const chosenElement = 'chosenElement' in cast ? cast.chosenElement : null;
-            const statsBlock = buildPrecalculatedStats(spell, characterLevel, cast.castLevel, charSpellBonuses, chosenElement);
-            if (statsBlock) lines.push(statsBlock);
-
-            const ritualSuffix = spell.meta?.ritual ? ' (ritual)' : '';
-            lines.push(`  Time: ${fmtTime(spell.time)}${ritualSuffix} | Range: ${fmtRange(spell.range)} | Duration: ${fmtDuration(spell.duration)}`);
-
-            // No prose fallback — structured stats or nothing.
         }
     }
 
     lines.push('</spell_reference>');
     return lines.join('\n');
+}
+
+/**
+ * Build a ► block from compact JSON data with thin computed overlay.
+ * @param {object} compact - Compact spell object from spells.compact.json
+ * @param {object} cdnSpell - CDN spell object (for overlay computation)
+ * @param {object} cast - Cast metadata { castLevel, extras, chosenElement }
+ * @param {number} characterLevel
+ * @param {object} spellBonuses - Class/subclass spell damage bonuses
+ */
+function buildCompactSpellBlock(compact, cdnSpell, cast, characterLevel, spellBonuses) {
+    const lines = [];
+    const isCantrip = compact.level === 0;
+
+    const ritualTag = compact.ritual ? ', ritual' : '';
+    const levelSchool = isCantrip
+        ? `${schoolName(compact.school)} cantrip${ritualTag}`
+        : `${formatLevel(compact.level)} ${schoolName(compact.school)}${ritualTag}`;
+    lines.push(`► ${compact.name} (${levelSchool})`);
+
+    if (cast.castLevel != null) {
+        lines.push(`  Slot: ${ordinal(cast.castLevel)}-level${cast.extras ? ` | ${cast.extras}` : ''}`);
+    } else if (cast.extras) {
+        lines.push(`  Notes: ${cast.extras}`);
+    }
+
+    const chosenElement = 'chosenElement' in cast ? cast.chosenElement : null;
+    const overlay = buildCompactOverlay(compact, cdnSpell, characterLevel, cast.castLevel, spellBonuses, chosenElement);
+    if (overlay) lines.push(overlay);
+
+    for (const textLine of compact.compact.split('\n')) {
+        lines.push(`  ${textLine}`);
+    }
+
+    const isUpcast = !isCantrip && cast.castLevel != null && cast.castLevel > compact.level;
+    if (isUpcast && compact.upcast) {
+        const cleaned = compact.upcast
+            .replace(/^(?:Using a Higher-Level Spell Slot|At Higher Levels|Cantrip Upgrade):\s*/i, '')
+            .trim();
+        lines.push(`  Upcast: ${cleaned}`);
+    }
+
+    if (isCantrip && compact.upcast && !compact.scalingLevelDice) {
+        const cleaned = compact.upcast
+            .replace(/^Cantrip Upgrade:\s*/i, '')
+            .trim();
+        lines.push(`  Upgrade: ${cleaned}`);
+    }
+
+    const ritualSuffix = compact.ritual ? ' (ritual)' : '';
+    lines.push(`  Time: ${compact.castingTime}${ritualSuffix} | Range: ${compact.range} | Duration: ${compact.duration}`);
+
+    return lines;
+}
+
+/**
+ * Thin computed overlay for compact spell blocks.
+ * Only emits lines when character-level-specific values differ from base text.
+ */
+function buildCompactOverlay(compact, cdnSpell, characterLevel, castLevel, spellBonuses, chosenElement) {
+    const bonusObj = { castLevel, chosenElement, ...spellBonuses };
+    const info = getV1SpellDamageInfo(compact.name, characterLevel, bonusObj)
+        || getSpellDamageInfo(compact.name, characterLevel, 0, null, 0, castLevel);
+    if (!info) return '';
+
+    const isCantrip = compact.level === 0;
+    const isUpcast = !isCantrip && castLevel != null && castLevel > (info.spellLevel || 1);
+
+    const finalDice = castLevel != null && info.upcastTable?.[castLevel]?.dice
+        ? info.upcastTable[castLevel].dice
+        : (info.atCastLevel?.dice ?? info.dice);
+    const finalHealDice = castLevel != null && info.upcastTable?.[castLevel]?.healDice
+        ? info.upcastTable[castLevel].healDice
+        : (info.atCastLevel?.healDice ?? info.healDice);
+
+    const type = !info.omitDamageType && info.type ? ` ${info.type}` : '';
+    const lines = [];
+
+    if (isCantrip && finalDice) {
+        const baseDice = compact.scalingLevelDice?.scaling?.['1'];
+        if (baseDice && finalDice !== baseDice) {
+            lines.push(`  AT YOUR LEVEL: ${finalDice}${type}`);
+        } else if (!baseDice && /\+\s*\d/.test(finalDice)) {
+            lines.push(`  AT YOUR LEVEL: ${finalDice}${type}`);
+        }
+    } else if (isUpcast && finalDice && finalDice !== info.dice) {
+        lines.push(`  UPCAST DAMAGE (at ${ordinal(castLevel)} level): ${finalDice}${type}`);
+    } else if (!isCantrip && !isUpcast && finalDice && /\+\s*\d/.test(finalDice)) {
+        lines.push(`  DAMAGE (with bonus): ${finalDice}${type}`);
+    }
+
+    if (info.isHealing && finalHealDice) {
+        const bonusNote = info.healingClassBonus ? ` (includes +${info.healingClassBonus} class bonus)` : '';
+        if (isUpcast && finalHealDice !== info.healDice) {
+            lines.push(`  UPCAST HEALING (at ${ordinal(castLevel)} level): ${finalHealDice} HP${bonusNote}`);
+        } else if (bonusNote) {
+            lines.push(`  HEALING: ${finalHealDice} HP${bonusNote}`);
+        }
+    }
+
+    if (isCantrip) {
+        if (info.beamCount > 1) {
+            lines.push(`  BEAMS: ${info.beamCount} (at Lv ${characterLevel})`);
+        }
+        if (info.range && info.baseRange && info.range !== info.baseRange) {
+            lines.push(`  RANGE (scaled for Lv ${characterLevel}): ${info.range}`);
+        }
+    }
+
+    return lines.length > 0 ? lines.join('\n') : '';
+}
+
+/**
+ * CDN fallback ► block (original format) for spells not in compact JSON.
+ */
+function buildCdnFallbackBlock(spell, cast, characterLevel, charSpellBonuses) {
+    const lines = [];
+    const ritualTag = spell.meta?.ritual ? ', ritual' : '';
+    const levelSchool = spell.level === 0
+        ? `${schoolName(spell.school)} cantrip${ritualTag}`
+        : `${formatLevel(spell.level)} ${schoolName(spell.school)}${ritualTag}`;
+
+    lines.push(`► ${spell.name} (${levelSchool})`);
+
+    if (cast.castLevel != null) {
+        lines.push(`  Slot: ${ordinal(cast.castLevel)}-level${cast.extras ? ` | ${cast.extras}` : ''}`);
+    } else if (cast.extras) {
+        lines.push(`  Notes: ${cast.extras}`);
+    }
+
+    const chosenElement = 'chosenElement' in cast ? cast.chosenElement : null;
+    const statsBlock = buildPrecalculatedStats(spell, characterLevel, cast.castLevel, charSpellBonuses, chosenElement);
+    if (statsBlock) lines.push(statsBlock);
+
+    const ritualSuffix = spell.meta?.ritual ? ' (ritual)' : '';
+    lines.push(`  Time: ${fmtTime(spell.time)}${ritualSuffix} | Range: ${fmtRange(spell.range)} | Duration: ${fmtDuration(spell.duration)}`);
+
+    return lines;
 }
 
 /** Parse a cast level from the raw details string of a spell log entry. */
