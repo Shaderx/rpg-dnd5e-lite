@@ -3494,6 +3494,7 @@
 }
 .dnd-spell-log-status {
     display: inline-block;
+    flex-shrink: 0;
     font-size: 0.68em;
     font-weight: 600;
     letter-spacing: 0.02em;
@@ -3551,6 +3552,12 @@
     gap: 0.05em;
 }
 
+.dnd-spell-log-name-line {
+    display: flex;
+    align-items: baseline;
+    gap: 0.3em;
+    min-width: 0;
+}
 .dnd-spell-log-name {
     font-size: 0.78em;
     font-weight: 500;
@@ -3563,6 +3570,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    flex: 1;
+    min-width: 0;
 }
 .dnd-spell-log-name strong {
     font-weight: 600;

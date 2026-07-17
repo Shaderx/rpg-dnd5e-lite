@@ -58,6 +58,7 @@ export function renderSpellLog() {
         const isDispel = entry.type === 'dispel';
         const isDropConc = entry.type === 'drop-concentration';
         let typeClass, icon, iconClass, label;
+        let statusBadge = '';
         if (isDropConc) {
             typeClass = 'dnd-spell-log-dispel';
             icon = 'fa-link-slash';
@@ -88,7 +89,6 @@ export function renderSpellLog() {
             const elementTag = entry.chosenElement ? ` <span class="dnd-spell-log-details">[${escapeHtml(entry.chosenElement)}]</span>` : '';
             const detailStr = entry.details ? ` <span class="dnd-spell-log-details">(${escapeHtml(entry.details)})</span>` : '';
             const resolved = statusByIndex.get(i);
-            let statusBadge = '';
             if (resolved && resolved.status !== 'instant') {
                 const tag = formatEffectStatusTag(resolved);
                 const isDismissable = resolved.status === 'active' || resolved.status === 'unknown' || resolved.status === 'dismissed';
@@ -104,9 +104,9 @@ export function renderSpellLog() {
                     ? (resolved.status === 'dismissed' ? 'Click to reactivate' : 'Click to dismiss')
                     : '';
                 const titleAttr = title ? ` title="${title}"` : '';
-                statusBadge = ` <span class="dnd-spell-log-status ${badgeClass}${clickableClass}"${clickAttr}${titleAttr}>${escapeHtml(shortTag)}</span>`;
+                statusBadge = `<span class="dnd-spell-log-status ${badgeClass}${clickableClass}"${clickAttr}${titleAttr}>${escapeHtml(shortTag)}</span>`;
             }
-            label = `${present} <strong>${escapeHtml(entry.spell)}</strong>${elementTag}${detailStr}${statusBadge}`;
+            label = `${present} <strong>${escapeHtml(entry.spell)}</strong>${elementTag}${detailStr}`;
         }
         const timestamp = formatTimestamp(entry);
         const manualTag = entry._manual ? '<span class="dnd-spell-log-manual-tag">manual</span>' : '';
@@ -115,7 +115,7 @@ export function renderSpellLog() {
             <span class="dnd-spell-log-drag-handle" title="Drag to reorder"><i class="fa-solid fa-grip-vertical"></i></span>
             <div class="dnd-spell-log-icon ${iconClass}"><i class="fa-solid ${icon}"></i></div>
             <div class="dnd-spell-log-body">
-                <span class="dnd-spell-log-name" contenteditable="true" data-idx="${i}">${label}</span>
+                <span class="dnd-spell-log-name-line"><span class="dnd-spell-log-name" contenteditable="true" data-idx="${i}">${label}</span>${statusBadge}</span>
                 <span class="dnd-spell-log-timestamp">${timestamp ? escapeHtml(timestamp) : ''}${manualTag}</span>
             </div>
             <button class="dnd-spell-log-delete" data-idx="${i}" title="Delete entry">
