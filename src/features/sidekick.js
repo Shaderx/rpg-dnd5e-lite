@@ -19,6 +19,7 @@ import {
     ordinal as spellOrdinal,
     collectSpellScalingText,
     isPlayerChosenDamageType,
+    hasPrimaryDamage,
 } from './spellScaling.js';
 import { fetchWithCache } from '../core/spellCache.js';
 import { collectSidekickWondrousEffects } from '../v2/features/wondrousEffects.js';
@@ -1872,15 +1873,17 @@ export function getSpellDamageInfo(spellName, characterLevel, potentMod, empower
     const omitDamageType = isPlayerChosenDamageType(spell, entriesStr);
 
     let baseDice = null;
-    const dmgMatch = entriesStr.match(/{@damage\s+([^}]+)}/);
-    if (dmgMatch) baseDice = dmgMatch[1].trim().split('+')[0].trim();
+    if (hasPrimaryDamage(spell)) {
+        const dmgMatch = entriesStr.match(/{@damage\s+([^}]+)}/);
+        if (dmgMatch) baseDice = dmgMatch[1].trim().split('+')[0].trim();
+    }
 
     let healDice = null;
-    if (isHealing && !baseDice) {
+    if (isHealing) {
         const healMatch = entriesStr.match(/{@dice\s+([^}]+)}/);
         if (healMatch) healDice = healMatch[1].trim().split('+')[0].trim();
+        if (!healDice && baseDice) healDice = baseDice;
     }
-    if (isHealing && !healDice && baseDice) healDice = baseDice;
 
     let bonusMod = 0;
     if (isCantrip && potentMod) bonusMod = potentMod;

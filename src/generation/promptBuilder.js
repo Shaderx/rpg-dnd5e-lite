@@ -13,6 +13,7 @@ import { resolveActiveCompanionRollSpecs } from '../features/dice.js';
 import { computeSidekickStats, getSidekickLevel, getModStr, SIDEKICK_TYPES, SKILL_LABELS, ALL_SKILLS, calculateHireCost, getSpellDamageInfo, buildSpellAnnotation, buildSidekickCombatNotes, lookupFeatByName, strip5eMarkup, lookupSpellByName, getSidekickAttunedCount, SIDEKICK_MAX_ATTUNEMENT } from '../features/sidekick.js';
 import { compressCombatNote } from './compress.js';
 import { getSpellDamageInfo as getV1SpellDamageInfo, lookupSpellSync as lookupSpellSyncV1, ordinal } from '../v1/features/spells.js';
+import { parseSpellAttackCount } from '../features/spellScaling.js';
 import {
     getActiveEffectsList,
     getActiveConcentrationSpell,
@@ -571,13 +572,7 @@ export function buildActiveSpellsSection() {
             const ritualSuffix = spell.meta?.ritual ? ' (ritual)' : '';
             lines.push(`  Time: ${fmtTime(spell.time)}${ritualSuffix} | Range: ${fmtRange(spell.range)} | Duration: ${fmtDuration(spell.duration)}`);
 
-            if (!statsBlock) {
-                const desc = plainTextEntries(spell.entries);
-                if (desc) {
-                    const truncated = desc.length > 200 ? desc.slice(0, 200) + '...' : desc;
-                    lines.push(`  Effect: ${truncated}`);
-                }
-            }
+            // No prose fallback — structured stats or nothing.
         }
     }
 
@@ -648,6 +643,13 @@ function buildPrecalculatedStats(spell, characterLevel, castLevel, spellBonuses,
 
     if (info.conditionInflict?.length > 0) {
         lines.push(`  CONDITIONS: ${info.conditionInflict.join(', ')}`);
+    }
+
+    if (!info.isCantrip) {
+        const atkCount = parseSpellAttackCount(spell);
+        if (atkCount > 1) {
+            lines.push(`  ATTACKS: ${atkCount} (separate attack roll each)`);
+        }
     }
 
     if (info.isCantrip) {

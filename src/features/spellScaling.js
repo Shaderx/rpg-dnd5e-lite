@@ -152,8 +152,7 @@ export function collectSpellScalingText(spell) {
 export function hasPrimaryDamage(spell) {
     const entries = spell?.entries;
     if (!entries?.length) return false;
-    const threshold = Math.max(2, Math.ceil(entries.length / 2));
-    for (let i = 0; i < threshold; i++) {
+    for (let i = 0; i < entries.length; i++) {
         const text = entryToPlain(entries[i]);
         if (text && /\{@damage\s+[^}]+\}/.test(text)) return true;
     }
@@ -292,6 +291,35 @@ export function parseBeamCount(entriesStr, characterLevel) {
         if (characterLevel >= row.level) beams = row.beams;
     }
     return beams;
+}
+
+const ATTACK_NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+
+/**
+ * Multi-attack count for leveled spells (rays, multi-target attacks).
+ * Cantrips are handled separately by parseBeamCount.
+ */
+export function parseSpellAttackCount(spell) {
+    if (!spell?.entries || spell.level === 0) return 1;
+    if (!Array.isArray(spell.spellAttack) || spell.spellAttack.length === 0) return 1;
+
+    const text = spell.entries.map(e => typeof e === 'string' ? e : JSON.stringify(e)).join(' ');
+    const toNum = v => /^\d+$/.test(v) ? Number(v) : ATTACK_NUMBER_WORDS[v.toLowerCase()] ?? null;
+    const tok = '(\\d+|one|two|three|four|five|six|seven|eight)';
+
+    const ray = text.match(new RegExp(`${tok}\\s+(?:fiery\\s+)?rays?`, 'i'));
+    if (ray && /(?:spell\s+)?attack(?:\s+roll)?\s+for\s+each\s+ray/i.test(text)) {
+        const n = toNum(ray[1]);
+        if (n > 1) return n;
+    }
+
+    const targets = text.match(new RegExp(`(?:choose|target)\\s+up\\s+to\\s+${tok}\\s+creatures?`, 'i'));
+    if (targets && /(?:spell\s+)?attack(?:\s+roll)?\s+against\s+each\s+target/i.test(text)) {
+        const n = toNum(targets[1]);
+        if (n > 1) return n;
+    }
+
+    return 1;
 }
 
 /**
