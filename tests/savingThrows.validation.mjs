@@ -60,7 +60,7 @@ assert.ok(injectorSource.includes('saves = buildSavingThrowSection(autoSnapshot)
 assert.ok(injectorSource.includes('if (rollsSection) sections.push(rollsSection)'));
 assert.ok(!injectorSource.includes('if (initiative) sections.push(initiative)'));
 
-const tacticsIndex = injectorSource.indexOf('if (combatDice) {');
+const tacticsIndex = injectorSource.indexOf('if (isTrackedCombat) {');
 const rollsIndex = injectorSource.indexOf('if (rollsSection) sections.push(rollsSection)', tacticsIndex);
 const randomIndex = injectorSource.indexOf('if (randomEvent &&', rollsIndex);
 assert.ok(tacticsIndex >= 0 && rollsIndex > tacticsIndex && randomIndex > rollsIndex,

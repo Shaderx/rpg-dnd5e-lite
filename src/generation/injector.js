@@ -47,6 +47,7 @@ function buildConsolidatedPrompt(options) {
     const { initiative, saves, combatDice, nonCombatDice, randomEvent, randomEventRole } = options;
     const sections = [];
     const isCombat = !!combatDice;
+    const isTrackedCombat = combatAutomation.enabled;
     const rollParts = [initiative, saves, combatDice || nonCombatDice].filter(Boolean);
     const rollsSection = rollParts.length > 0
         ? `<rolls>\n${rollParts.join('\n')}\n</rolls>`
@@ -103,8 +104,8 @@ function buildConsolidatedPrompt(options) {
     const activeSpellsSection = buildActiveSpellsSection();
     if (activeSpellsSection) sections.push(activeSpellsSection);
 
-    // 7. Combat tactics + all roll data at one stable injection position.
-    if (combatDice) {
+    // 7. Combat tactics follow tracked combat; roll data remains independent.
+    if (isTrackedCombat) {
         const combatTacticsSection = buildCombatTacticsSection();
         if (combatTacticsSection) sections.push(combatTacticsSection);
     }

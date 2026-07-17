@@ -72,5 +72,8 @@ assert.ok(injectorSource.includes('const rollParts = [initiative, saves, combatD
 assert.ok(injectorSource.includes('if (rollsSection) sections.push(rollsSection)'));
 assert.ok(!injectorSource.includes('if (initiative) sections.push(initiative)'));
 assert.ok(injectorSource.includes('const isCombat = !!combatDice'));
+assert.ok(injectorSource.includes('const isTrackedCombat = combatAutomation.enabled'));
+assert.ok(injectorSource.includes('if (isTrackedCombat) {'));
+assert.ok(!injectorSource.includes('if (combatDice) {\n        const combatTacticsSection'));
 
 console.log('initiative validation: all assertions passed');

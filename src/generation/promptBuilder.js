@@ -944,7 +944,7 @@ export function buildSidekickSection() {
 
 /**
  * Build the <combat_tactics> section for sidekicks.
- * Included only when combat dice are active.
+ * Included only when combat tracking is active.
  */
 export function buildCombatTacticsSection() {
     if (!sidekicks || sidekicks.length === 0) return '';
