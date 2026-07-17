@@ -68,7 +68,9 @@ const injectorSource = await readFile(new URL('../src/generation/injector.js', i
 assert.ok(injectorSource.includes('const initiative = combatAutomation.enabled'));
 assert.ok(injectorSource.includes("? ''"));
 assert.ok(injectorSource.includes('getOrCreateCurrentInitiativeSnapshot'));
-assert.ok(injectorSource.includes('if (initiative) sections.push(initiative)'));
+assert.ok(injectorSource.includes('const rollParts = [initiative, saves, combatDice || nonCombatDice].filter(Boolean)'));
+assert.ok(injectorSource.includes('if (rollsSection) sections.push(rollsSection)'));
+assert.ok(!injectorSource.includes('if (initiative) sections.push(initiative)'));
 assert.ok(injectorSource.includes('const isCombat = !!combatDice'));
 
 console.log('initiative validation: all assertions passed');

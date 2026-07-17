@@ -16,6 +16,7 @@ import { buildV2CharacterSection } from '../v2/generation/characterPrompt.js';
 import { revertGameActions } from '../v2/tools/inlineParser.js';
 import { buildAutomaticCombatSnapshot } from '../features/dice.js';
 import { buildInitiativeSection, buildInitiativeSnapshot } from '../features/initiative.js';
+import { buildSavingThrowSection } from '../features/savingThrows.js';
 import { claimCurrentPlayerSlice, getOrCreateCurrentAutoSnapshot, getOrCreateCurrentInitiativeSnapshot, mergeCurrentCombatSnapshot } from '../features/combatAutomation.js';
 
 const LEGACY_KEYS = [
@@ -43,17 +44,17 @@ export function clearExtensionPrompts() {
  * Empty sections are omitted entirely.
  */
 function buildConsolidatedPrompt(options) {
-    const { initiative, combatDice, nonCombatDice, randomEvent, randomEventRole } = options;
+    const { initiative, saves, combatDice, nonCombatDice, randomEvent, randomEventRole } = options;
     const sections = [];
     const isCombat = !!combatDice;
+    const rollParts = [initiative, saves, combatDice || nonCombatDice].filter(Boolean);
+    const rollsSection = rollParts.length > 0
+        ? `<rolls>\n${rollParts.join('\n')}\n</rolls>`
+        : '';
 
     // 1. Compact active roster identity — always available, even outside combat.
     const rosterSection = buildRosterSection();
     if (rosterSection) sections.push(rosterSection);
-
-    // Compact readiness only while combat tracking is off. It is independent
-    // of combat dice so a spontaneous opening action can use it immediately.
-    if (initiative) sections.push(initiative);
 
     // 2. Character (V1 or V2 system)
     if (extensionSettings.mode === 'v2') {
@@ -102,14 +103,12 @@ function buildConsolidatedPrompt(options) {
     const activeSpellsSection = buildActiveSpellsSection();
     if (activeSpellsSection) sections.push(activeSpellsSection);
 
-    // 7. Combat tactics + Dice (combat-only tactics shown when combat dice are active)
+    // 7. Combat tactics + all roll data at one stable injection position.
     if (combatDice) {
         const combatTacticsSection = buildCombatTacticsSection();
         if (combatTacticsSection) sections.push(combatTacticsSection);
-        sections.push(combatDice);
-    } else if (nonCombatDice) {
-        sections.push(nonCombatDice);
     }
+    if (rollsSection) sections.push(rollsSection);
 
     // 8. Random Event (only included here if role is USER; SYSTEM role injects separately)
     if (randomEvent && randomEventRole !== extension_prompt_roles.SYSTEM) {
@@ -159,11 +158,13 @@ export function onGenerationStarted(type) {
     // Select/create auto rolls only after a regenerate has reverted its prior
     // game_actions. Manual player rolls are a separate, optional turn slice.
     let selectedCombatRoll;
+    let saves = '';
     if (combatAutomation.enabled) {
         const autoSnapshot = getOrCreateCurrentAutoSnapshot(turnKey =>
             buildAutomaticCombatSnapshot(combatAutomation, turnKey));
         claimCurrentPlayerSlice(autoSnapshot);
         selectedCombatRoll = mergeCurrentCombatSnapshot(autoSnapshot);
+        saves = buildSavingThrowSection(autoSnapshot);
     }
 
     const combatDice = buildCombatDiceSection(selectedCombatRoll);
@@ -213,7 +214,7 @@ export function onGenerationStarted(type) {
     }
 
     // Build and inject consolidated prompt
-    const mainPrompt = buildConsolidatedPrompt({ initiative, combatDice, nonCombatDice, randomEvent, randomEventRole });
+    const mainPrompt = buildConsolidatedPrompt({ initiative, saves, combatDice, nonCombatDice, randomEvent, randomEventRole });
     if (mainPrompt) {
         setExtensionPrompt('dnd5e-main', mainPrompt, extension_prompt_types.IN_CHAT, depth, false, extension_prompt_roles.USER);
     } else {

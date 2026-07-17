@@ -27,6 +27,7 @@ import {
     mergeCurrentCombatSnapshot,
     setCurrentPlayerSlice,
 } from './combatAutomation.js';
+import { buildSavingThrowEntries } from './savingThrows.js';
 
 /**
  * Secure random roll using crypto.getRandomValues() with rejection sampling.
@@ -233,13 +234,15 @@ export function flattenAutomaticGroups(groups) {
 }
 
 export function buildAutomaticCombatSnapshot(config, turnKey = '') {
-    const companionRolls = resolveActiveCompanionRollSpecs().map(rollCompanionSpec);
+    const rosterSpecs = resolveActiveCompanionRollSpecs();
+    const companionRolls = rosterSpecs.map(rollCompanionSpec);
     return {
         isAutomaticCombat: true,
         turnKey,
         config: JSON.parse(JSON.stringify(config)),
         companionRolls,
         rosterNames: companionRolls.map(companion => companion.name),
+        saveEntries: buildSavingThrowEntries(config, rosterSpecs, secureRoll),
         allyGroups: rollAutomaticGroups(config.allyGroups),
         enemyGroups: rollAutomaticGroups(config.enemyGroups),
         timestamp: Date.now(),
