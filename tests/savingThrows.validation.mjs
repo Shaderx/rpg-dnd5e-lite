@@ -2,7 +2,19 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../src/features/savingThrows.js', import.meta.url), 'utf8');
-const url = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
+function allocateUniqueCreatureKeys(groups) {
+    const used = new Set(['user', 'ally', 'enemy', 'enem']);
+    return groups.map(group => {
+        const base = String(group.name || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 4) || 'comp';
+        let key = base;
+        let suffix = 1;
+        while (used.has(key)) key = `${base}${String.fromCharCode(97 + suffix++)}`;
+        used.add(key);
+        return { ...group, key };
+    });
+}
+const testableSource = `${allocateUniqueCreatureKeys.toString()}\n${source.replace(/^import .*;\r?\n/gm, '')}`;
+const url = `data:text/javascript;base64,${Buffer.from(testableSource).toString('base64')}`;
 const { buildSavingThrowEntries, buildSavingThrowSection } = await import(url);
 
 let nextRoll = 1;
@@ -12,7 +24,7 @@ const entries = buildSavingThrowEntries({
         { name: 'Mage', count: 1, attacks: 1 },
     ],
     enemyGroups: [
-        { name: 'Manticore', count: 1, attacks: 3 },
+        { name: 'Roper', count: 1, attacks: 3 },
         { name: 'Kobold', count: 2, attacks: 2 },
     ],
 }, [
@@ -26,15 +38,15 @@ const entries = buildSavingThrowEntries({
 
 assert.deepEqual(entries.map(entry => entry.key), [
     'user', 'rax', 'echo', 'fang',
-    'ally1', 'ally2', 'ally3',
-    'enemy1', 'enemy2', 'enemy3',
+    'guar1', 'guar2', 'mage1',
+    'rope1', 'kobo1', 'kobo2',
 ]);
 assert.equal(entries.length, 10, 'attack counts must not create extra saving-throw pairs');
 assert.equal(entries[0].roll1, 1);
 assert.equal(entries.at(-1).roll2, 20);
 assert.equal(
     buildSavingThrowSection({ saveEntries: entries }),
-    '<saves>2d20 each; high/low for adv/dis: user=1,2 rax=3,4 echo=5,6 fang=7,8 ally1=9,10 ally2=11,12 ally3=13,14 enemy1=15,16 enemy2=17,18 enemy3=19,20</saves>',
+    '<saves>2d20 each; high/low for adv/dis: user=1,2 rax=3,4 echo=5,6 fang=7,8 guar1=9,10 guar2=11,12 mage1=13,14 rope1=15,16 kobo1=17,18 kobo2=19,20</saves>',
 );
 assert.equal(buildSavingThrowSection({}), '');
 
