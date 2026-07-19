@@ -6,6 +6,7 @@
 import { lookupCreatureByName, lookupSpellByName, lookupItemByName, lookupFeatByName, parseFeatAbility } from '../features/sidekick.js';
 import { lookupSpellSync } from '../v1/features/spells.js';
 import { lookupSpellSync as lookupSpellSyncV2 } from '../v2/features/spells.js';
+import { compactMagicItemNotes } from '../features/magicVariants.js';
 
 let activeTooltip = null;
 let tooltipTimer = null;
@@ -262,7 +263,9 @@ function buildEquipmentTooltip(item) {
     const typeLabel = isWeapon ? 'Weapon' : isArmor ? 'Armor' : resolveTypeLabel(rawType);
 
     let desc = '';
-    if (item.entries?.length) {
+    if (item._variant) {
+        desc = escHtml(compactMagicItemNotes(item));
+    } else if (item.entries?.length) {
         const text = flattenEntries(item.entries);
         desc = text.length > 300 ? text.slice(0, 297) + '...' : text;
     }
@@ -440,11 +443,14 @@ const SEVERITY_COLORS = {
     critical: '#d32f2f',
 };
 
-function buildEventTooltip(eventRoll, enabled = true) {
+function buildEventTooltip(eventRoll, enabled = true, plotRollEnabled = false) {
     if (!eventRoll) return '<div class="dnd-tt-name">No Event Data</div>';
 
-    const { roll, severity, categoryMeta, examples, cooldownActive, cooldownRemaining } = eventRoll;
+    const { roll, plotRoll, severity, categoryMeta, examples, cooldownActive, cooldownRemaining } = eventRoll;
     const stateText = enabled ? 'Injection: ON' : 'Injection: OFF';
+    const plotRollHtml = plotRollEnabled && Number.isInteger(plotRoll)
+        ? `<div class="dnd-tt-field"><strong>PLOT_Roll:</strong> ${plotRoll}</div>`
+        : '';
     const controlsHint = '<div class="dnd-tt-divider"></div><div class="dnd-tt-field" style="font-size:0.9em;color:rgba(255,255,255,0.6)">Click: toggle injection<br>Shift-click: edit thresholds</div>';
 
     if (!severity) {
@@ -460,7 +466,7 @@ function buildEventTooltip(eventRoll, enabled = true) {
 <div class="dnd-tt-sub">${subtitle}</div>${cdNote}
 <div class="dnd-tt-divider"></div>
 <div class="dnd-tt-desc" style="color:rgba(255,255,255,0.45)">${desc}</div>
-<div class="dnd-tt-field" style="color:${enabled ? 'rgba(102,187,106,0.95)' : 'rgba(239,83,80,0.95)'}">${stateText}</div>${controlsHint}`;
+${plotRollHtml}<div class="dnd-tt-field" style="color:${enabled ? 'rgba(102,187,106,0.95)' : 'rgba(239,83,80,0.95)'}">${stateText}</div>${controlsHint}`;
     }
 
     const color = SEVERITY_COLORS[severity.id] || '#ffd700';
@@ -483,13 +489,13 @@ function buildEventTooltip(eventRoll, enabled = true) {
 <div class="dnd-tt-divider"></div>
 <div class="dnd-tt-field"><strong>Severity:</strong> <span style="color:${color}">${escHtml(severity.label)}</span> (${severity.min}\u2013${severity.max})</div>
 <div class="dnd-tt-field"><strong>Category:</strong> ${escHtml(cat)}</div>
-<div class="dnd-tt-field" style="color:${enabled ? 'rgba(102,187,106,0.95)' : 'rgba(239,83,80,0.95)'}">${stateText}</div>${examplesHtml}${directiveHtml}${controlsHint}`;
+${plotRollHtml}<div class="dnd-tt-field" style="color:${enabled ? 'rgba(102,187,106,0.95)' : 'rgba(239,83,80,0.95)'}">${stateText}</div>${examplesHtml}${directiveHtml}${controlsHint}`;
 }
 
-export function showEventTooltip(anchorEl, eventRoll, enabled = true) {
+export function showEventTooltip(anchorEl, eventRoll, enabled = true, plotRollEnabled = false) {
     clearTimeout(tooltipTimer);
     tooltipTimer = setTimeout(() => {
-        showTooltip(anchorEl, buildEventTooltip(eventRoll, enabled));
+        showTooltip(anchorEl, buildEventTooltip(eventRoll, enabled, plotRollEnabled));
     }, TOOLTIP_DELAY);
 }
 

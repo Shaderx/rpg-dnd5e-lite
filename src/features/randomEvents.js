@@ -78,7 +78,7 @@ export function sampleExamples(categoryKey, severityId, count = 1) {
  * Always returns a result — either an event or a no-event marker.
  * Respects and manages cooldown state.
  *
- * @returns {{ roll: number|null, severity: object|null, category: string|null, categoryMeta: object|null, examples: string[], cooldownActive: boolean }}
+ * @returns {{ roll: number|null, plotRoll: number|null, severity: object|null, category: string|null, categoryMeta: object|null, examples: string[], cooldownActive: boolean }}
  */
 export function rollRandomEvent() {
     const cd = eventCooldown;
@@ -86,6 +86,7 @@ export function rollRandomEvent() {
     if (cd > 0) {
         const result = {
             roll: null,
+            plotRoll: secureRoll(20),
             severity: null,
             category: null,
             categoryMeta: null,
@@ -105,6 +106,7 @@ export function rollRandomEvent() {
     if (!severity) {
         const result = {
             roll,
+            plotRoll: secureRoll(20),
             severity: null,
             category: null,
             categoryMeta: null,
@@ -121,9 +123,11 @@ export function rollRandomEvent() {
     const categoryMeta = EVENT_CATEGORIES[categoryKey];
     const injectExample = secureRoll(100) <= EXAMPLE_INJECTION_CHANCE_PERCENT;
     const examples = injectExample ? sampleExamples(categoryKey, severity.id, 1) : [];
+    const plotRoll = secureRoll(20);
 
     const result = {
         roll,
+        plotRoll,
         severity,
         category: categoryKey,
         categoryMeta,

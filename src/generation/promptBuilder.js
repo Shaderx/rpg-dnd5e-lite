@@ -1116,13 +1116,25 @@ export function buildCombatTacticsSection() {
 export function buildRandomEventSection(eventResult) {
     if (!eventResult) return '';
 
-    const { roll, severity, categoryMeta, examples } = eventResult;
+    const { roll, plotRoll, severity, categoryMeta, examples } = eventResult;
+    const includePlotRoll = extensionSettings.randomEventPlotRollEnabled && Number.isInteger(plotRoll);
 
-    if (!severity) return '';
+    if (!severity && !includePlotRoll) return '';
 
     const lines = [];
     lines.push('<random_world_event>');
-    lines.push(`[d100: ${roll} | ${severity.label} | ${categoryMeta.label}]`);
+    if (severity) {
+        lines.push(`[d100: ${roll} | ${severity.label} | ${categoryMeta.label}]`);
+    }
+    if (includePlotRoll) {
+        lines.push(`PLOT_Roll = ${plotRoll}`);
+    }
+
+    if (!severity) {
+        lines.push('</random_world_event>');
+        return lines.join('\n');
+    }
+
     lines.push('');
     lines.push(`<event_directive>${categoryMeta.directive}</event_directive>`);
 

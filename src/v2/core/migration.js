@@ -38,6 +38,7 @@ export function migrateQuests(v1Quests) {
         title: q.text || '',
         priority: (q.priority >= 1 && q.priority <= 3) ? q.priority : 1,
         status: q.completed ? 'completed' : 'not_started',
+        outcome: '',
     }));
 }
 

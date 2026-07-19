@@ -2501,7 +2501,9 @@ function updateRandomEventDisplay() {
 function bindEventTagTooltip($el, eventRoll, enabled) {
     const NS = '.dndEventTip';
     $el.off(NS);
-    $el.on('mouseenter' + NS, function () { showEventTooltip(this, eventRoll, enabled); });
+    $el.on('mouseenter' + NS, function () {
+        showEventTooltip(this, eventRoll, enabled, extensionSettings.randomEventPlotRollEnabled ?? false);
+    });
     $el.on('mouseleave' + NS, function () { hideTooltip(); });
 }
 
@@ -3763,6 +3765,7 @@ async function initUI() {
         $('#dnd-setting-auto-long-rest').prop('checked', autoLongRestEnabled);
         $('#dnd-setting-noncombat-dice').prop('checked', extensionSettings.nonCombatDiceEnabled ?? false);
         $('#dnd-setting-random-events').prop('checked', extensionSettings.randomEventsEnabled ?? false);
+        $('#dnd-setting-plot-roll').prop('checked', extensionSettings.randomEventPlotRollEnabled ?? false);
         $('#dnd-setting-event-role').val(extensionSettings.randomEventRole || 'user');
         updateRandomEventDisplay();
         $('#dnd-setting-weather-visuals').prop('checked', extensionSettings.weatherVisuals?.enabled ?? true);
@@ -3822,6 +3825,11 @@ async function initUI() {
     });
     $('#dnd-setting-random-events').on('change', function () {
         setRandomEventInjectionEnabled($(this).prop('checked'));
+    });
+    $('#dnd-setting-plot-roll').on('change', function () {
+        extensionSettings.randomEventPlotRollEnabled = $(this).prop('checked');
+        saveSettings();
+        updateRandomEventDisplay();
     });
     $('#dnd-setting-event-role').on('change', function () {
         extensionSettings.randomEventRole = String($(this).val());

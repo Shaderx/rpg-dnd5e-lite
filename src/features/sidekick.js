@@ -24,6 +24,7 @@ import {
 import { fetchWithCache } from '../core/spellCache.js';
 import { collectSidekickWondrousEffects } from '../v2/features/wondrousEffects.js';
 import { parseMultiattackCount } from './companionDice.js';
+import { applyMagicVariant } from './magicVariants.js';
 
 const CDN_DATA = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data';
 
@@ -512,6 +513,7 @@ export function getCreatureStats(name, source) {
 
 const ARMOR_TYPES = new Set(['LA', 'MA', 'HA']);
 let _mundaneItemCache = null;
+let _equipmentVariantBases = [];
 
 let _equipItemInflight = null;
 
@@ -523,6 +525,7 @@ export async function fetchEquipmentItems() {
             const items = data?.baseitem || [];
             const cache = new Map();
             const mundane = new Map();
+            const variantBases = [];
             for (const item of items) {
                 const rawType = (item.type || '').split('|')[0];
                 const isWeapon = !!(item.weapon || item.weaponCategory);
@@ -530,18 +533,22 @@ export async function fetchEquipmentItems() {
                 const isShield = rawType === 'S';
                 const key = item.name.toLowerCase();
                 if (isWeapon || isArmor || isShield) {
-                    if (cache.has(key)) continue;
-                    cache.set(key, {
+                    const parsed = {
                         ...item,
                         _kind: isWeapon ? 'weapon' : isArmor ? 'armor' : 'shield',
                         _armorType: isArmor ? rawType : isShield ? 'S' : null,
-                    });
+                    };
+                    // Keep every source/edition for typed generic-variant rules.
+                    variantBases.push(parsed);
+                    if (cache.has(key)) continue;
+                    cache.set(key, parsed);
                 } else {
                     if (mundane.has(key)) continue;
                     mundane.set(key, { ...item, _kind: 'gear' });
                 }
             }
             _mundaneItemCache = mundane;
+            _equipmentVariantBases = variantBases;
             setEquipmentItemCache(cache);
             return cache;
         })
@@ -560,6 +567,8 @@ export async function fetchMagicItems() {
     if (_magicItemInflight) return _magicItemInflight;
     _magicItemInflight = (async () => {
         try {
+            // Variant requirements are evaluated against the complete base-item set.
+            await fetchEquipmentItems();
             const [itemsData, variantsData] = await Promise.all([
                 fetchWithCache(`${CDN_DATA}/items.json`, 'sk-items', 25000),
                 fetchWithCache(`${CDN_DATA}/magicvariants.json`, 'sk-magicvariants', 20000),
@@ -590,48 +599,22 @@ export async function fetchMagicItems() {
                 }
             }
 
-            const baseWeapons = [];
-            const baseArmors = [];
-            if (equipmentItemCache) {
+            const baseEquipment = [..._equipmentVariantBases];
+            if (baseEquipment.length === 0 && equipmentItemCache) {
                 for (const [, item] of equipmentItemCache) {
-                    if (item._kind === 'weapon') baseWeapons.push(item);
-                    else if (item._kind === 'armor') baseArmors.push(item);
+                    if (item._kind === 'weapon' || item._kind === 'armor' || item._kind === 'shield') {
+                        baseEquipment.push(item);
+                    }
                 }
             }
 
             for (const variant of (variantsData.magicvariant || [])) {
-                const reqs = variant.requires || [];
-                const inh = variant.inherits || {};
-                const prefix = inh.namePrefix || '';
-                if (!prefix) continue;
-
-                if (reqs.some(r => r.weapon)) {
-                    for (const base of baseWeapons) {
-                        const vName = `${prefix}${base.name}`;
-                        const vKey = `${vName}|${inh.source || ''}`.toLowerCase();
-                        if (weaponCache.has(vKey)) continue;
-                        weaponCache.set(vKey, {
-                            ...base, name: vName,
-                            source: inh.source || base.source,
-                            bonusWeapon: inh.bonusWeapon || null,
-                            rarity: inh.rarity || null,
-                            _kind: 'weapon', _magic: true, _variant: true,
-                        });
-                    }
-                }
-                if (reqs.some(r => r.armor)) {
-                    for (const base of baseArmors) {
-                        const vName = `${prefix}${base.name}`;
-                        const vKey = `${vName}|${inh.source || ''}`.toLowerCase();
-                        if (armorCache.has(vKey)) continue;
-                        armorCache.set(vKey, {
-                            ...base, name: vName,
-                            source: inh.source || base.source,
-                            bonusAc: inh.bonusAc || null,
-                            rarity: inh.rarity || null,
-                            _magic: true, _variant: true,
-                        });
-                    }
+                for (const base of baseEquipment) {
+                    const generated = applyMagicVariant(base, variant);
+                    if (!generated) continue;
+                    const targetCache = generated._kind === 'weapon' ? weaponCache : armorCache;
+                    const key = `${generated.name}|${generated.source || ''}`.toLowerCase();
+                    if (!targetCache.has(key)) targetCache.set(key, generated);
                 }
             }
 

@@ -112,9 +112,15 @@ function handleStatusChange(args, newStatus) {
     const quest = resolveQuest(args.index);
     if (!quest) return `Error: quest not found at index ${args.index}`;
 
+    const outcome = cleanText(args.outcome);
+    if (newStatus === 'completed' && !outcome) {
+        return 'Error: quest outcome is required for complete action';
+    }
+
     quest.status = newStatus;
 
     if (newStatus === 'completed') {
+        quest.outcome = outcome;
         for (const obj of quest.objectives) {
             obj.completed = true;
         }
@@ -147,4 +153,8 @@ function resolveIndex(index) {
 function normalizePriority(p) {
     const val = parseInt(p) || 1;
     return val >= 1 && val <= 3 ? val : 1;
+}
+
+function cleanText(value) {
+    return typeof value === 'string' ? value.trim() : '';
 }

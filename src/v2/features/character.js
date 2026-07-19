@@ -130,7 +130,13 @@ export function computeV2CharacterStats(char) {
     const { equippedArmor: armorItem, hasShield, shieldAc, weapons: weaponItems } = getEquipmentFromInventory();
 
     const armorData = armorItem?.equipmentData || null;
-    const weaponDataList = weaponItems.map(i => i.equipmentData);
+    const weaponDataList = weaponItems.map(item => ({
+        ...item.equipmentData,
+        name: item.name || item.equipmentData.name,
+        // A generic variant still behaves as its mundane base weapon before
+        // attunement, but attunement-gated attack/damage bonuses stay inactive.
+        bonus: item.reqAttune && item.location !== 'attuned' ? 0 : item.equipmentData.bonus,
+    }));
 
     const wondrousEffects = collectWondrousEffects({ hasArmor: !!armorData, hasShield });
 

@@ -150,7 +150,7 @@ export function buildV2CharacterSection(options = {}) {
             lines.push(`  Cantrips: ${cantripStr}`);
         }
 
-        lines.push(`  Slots: ${sc.slotsStr}`);
+        lines.push(`  Max Spell Slots: ${sc.slotsStr}`);
 
         if (stats.subclassSpells?.length > 0) {
             const label = stats.subclassSpellsAreKnown ? 'Bonus Known' : 'Always Prepared';

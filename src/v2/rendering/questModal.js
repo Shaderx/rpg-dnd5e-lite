@@ -88,6 +88,14 @@ export function renderQuestDetail(idx) {
         </div>`);
     }
 
+    const outcome = typeof quest.outcome === 'string' ? quest.outcome.trim() : '';
+    if (quest.status === 'completed' && outcome) {
+        sections.push(`<div class="dnd-v2-quest-det-section">
+            <div class="dnd-v2-quest-det-label">Outcome</div>
+            <div class="dnd-v2-quest-det-text">${escapeHtml(outcome)}</div>
+        </div>`);
+    }
+
     const objectives = quest.objectives || [];
     if (objectives.length > 0) {
         const done = objectives.filter(o => o.completed).length;
@@ -311,6 +319,9 @@ function bindEditModalEvents() {
             title,
             description: document.getElementById('dnd-v2-quest-description').value.trim(),
             notes: document.getElementById('dnd-v2-quest-notes').value.trim(),
+            outcome: typeof v2Quests[currentEditIdx]?.outcome === 'string'
+                ? v2Quests[currentEditIdx].outcome
+                : '',
             status: document.getElementById('dnd-v2-quest-status').value,
             priority: parseInt(document.getElementById('dnd-v2-quest-priority').value) || 1,
             giver: document.getElementById('dnd-v2-quest-giver').value.trim(),

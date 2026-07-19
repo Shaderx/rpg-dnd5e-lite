@@ -4,12 +4,13 @@
  * Supports type (armor/shield/weapon) and magic fields for character equipment.
  */
 
-import { v2Inventory, createDefaultItem, isItemEquipped } from '../core/state.js';
+import { v2Inventory, createDefaultItem, isItemEquipped, MAX_ATTUNEMENT } from '../core/state.js';
 import { saveV2Inventory } from '../core/persistence.js';
 import { renderV2Inventory } from '../rendering/inventory.js';
 import { renderV2CharacterPanel } from '../rendering/character.js';
 import { normalizeRarity } from '../../features/inventoryRarity.js';
 import { searchEquipment, fuzzyLookupItem, searchMagicItems, lookupSpellByName } from '../../features/sidekick.js';
+import { compactMagicItemNotes } from '../../features/magicVariants.js';
 
 const VALID_TYPES = new Set(['none', 'armor', 'shield', 'weapon']);
 
@@ -188,35 +189,45 @@ function enforceSingleShield(equippingIdx) {
 
 function resolveEquipmentData(name, type, magic) {
     if (type === 'none' || !name) return null;
-    const kind = type === 'shield' ? 'armor' : type;
-    const matches = searchEquipment(name, kind, magic);
+    let matches = searchEquipment(name, type, magic);
+    // Canonical generic-variant names should resolve even if the caller omitted
+    // the redundant magic flag (for example, "Dagger of Warning").
+    if (matches.length === 0 && !magic) matches = searchEquipment(name, type, true);
     if (matches.length === 0) return null;
 
     const match = matches.find(m => m.name.toLowerCase() === name.toLowerCase()) || matches[0];
+    const common = {
+        name: match._baseItemName || match.name,
+        magicName: match._variant ? match.name : null,
+        magicNotes: match._variant ? compactMagicItemNotes(match) : '',
+        rarity: match.rarity || null,
+        reqAttune: !!match.reqAttune,
+        charges: typeof match.charges === 'number' ? match.charges : null,
+        _magic: !!match._magic,
+        _variant: !!match._variant,
+    };
 
     if (type === 'armor') {
         return {
-            name: match.name,
+            ...common,
             type: match._armorType || match.type || 'LA',
             ac: match.ac || 10,
             dexCap: match._armorType === 'MA' ? 2 : (match._armorType === 'HA' ? 0 : null),
             strReq: match.strength || match.strReq || 0,
             stealthDis: !!match.stealth || !!match.stealthDis,
             bonusAc: match.bonusAc || 0,
-            _magic: !!match._magic,
         };
     } else if (type === 'shield') {
         const shieldBonusAc = match.bonusAc ? (parseInt(String(match.bonusAc).replace(/[^-\d]/g, '')) || 0) : 0;
-        return { name: match.name, ac: (match.ac || 2) + shieldBonusAc, _magic: !!match._magic };
+        return { ...common, ac: (match.ac || 2) + shieldBonusAc };
     } else if (type === 'weapon') {
         return {
-            name: match.name,
+            ...common,
             damageDice: match.dmg1 || match.damageDice || '1d6',
             damageType: match.dmgType || match.damageType || 'slashing',
             properties: match.property || match.properties || [],
             isRanged: !!(match.range || (match.property || []).some(p => typeof p === 'string' && (p === 'A' || p === 'AF'))),
             bonus: match.bonusWeapon ? parseInt(String(match.bonusWeapon).replace(/[^-\d]/g, '')) || 0 : 0,
-            _magic: !!match._magic,
         };
     }
     return null;
@@ -247,23 +258,30 @@ function handleAdd(args) {
     const rawName = args.name?.trim();
     if (!rawName) return 'Error: item name is required for add action';
 
-    const type = normalizeType(args.type);
+    let type = normalizeType(args.type);
     const magic = !!args.magic;
     const canonicalName = (type === 'none') ? normalizeItemName(rawName) : rawName;
+    const canonicalMatch = fuzzyLookupItem(canonicalName);
+    if (type === 'none' && canonicalMatch?._magic && ['weapon', 'armor', 'shield'].includes(canonicalMatch._kind)) {
+        type = canonicalMatch._kind;
+    }
     const equipData = (type !== 'none') ? resolveEquipmentData(canonicalName, type, magic) : null;
 
     // For non-equipment items, attempt pattern resolution (scrolls, potions, etc.)
     const pattern = (type === 'none') ? resolvePatternedMagicItem(canonicalName) : null;
 
     const item = createDefaultItem({
-        name: equipData?.name || canonicalName,
+        name: equipData?.magicName || equipData?.name || canonicalName,
         quantity: Math.max(1, parseInt(args.quantity) || 1),
-        rarity: normalizeRarity(args.rarity ?? 0),
+        rarity: normalizeRarity(args.rarity ?? equipData?.rarity ?? 0),
         location: args.location === 'equipped' ? 'equipped' : 'stored',
         type,
         magic: equipData ? !!equipData._magic : (pattern?.magic || magic),
-        magicNotes: args.notes || args.magic_notes || pattern?.magicNotes || '',
-        charges: args.charges !== undefined && args.charges !== null ? Math.max(0, parseInt(args.charges) || 0) : null,
+        magicNotes: args.notes || args.magic_notes || equipData?.magicNotes || pattern?.magicNotes || '',
+        charges: args.charges !== undefined && args.charges !== null
+            ? Math.max(0, parseInt(args.charges) || 0)
+            : (equipData?.charges ?? null),
+        reqAttune: equipData?.reqAttune || false,
         equipmentData: equipData || pattern?.equipmentData || null,
     });
 
@@ -290,6 +308,14 @@ function handleUpdate(args) {
         item.type = normalizeType(args.type);
         if (item.type !== 'none' && item.name) {
             item.equipmentData = resolveEquipmentData(item.name, item.type, item.magic);
+            if (item.equipmentData?._variant) {
+                item.name = item.equipmentData.magicName || item.name;
+                item.magic = true;
+                item.reqAttune = item.equipmentData.reqAttune;
+                if (!item.magicNotes) item.magicNotes = item.equipmentData.magicNotes;
+                if (args.rarity === undefined) item.rarity = normalizeRarity(item.equipmentData.rarity);
+                if (args.charges === undefined) item.charges = item.equipmentData.charges;
+            }
         } else if (item.type === 'none') {
             item.equipmentData = null;
         }
@@ -361,6 +387,21 @@ function handleAttune(args) {
 
     const item = v2Inventory[idx];
     if (item.location === 'attuned') return `"${item.name}" is already attuned`;
+    if (!item.magic) {
+        const match = fuzzyLookupItem(item.name);
+        if (match?._magic) {
+            if (['weapon', 'armor', 'shield'].includes(match._kind)) item.type = match._kind;
+            const resolved = item.type !== 'none' ? resolveEquipmentData(item.name, item.type, true) : null;
+            item.magic = true;
+            item.reqAttune = !!(resolved?.reqAttune || match.reqAttune);
+            if (resolved) item.equipmentData = resolved;
+            if (!item.magicNotes && match._variant) item.magicNotes = compactMagicItemNotes(match);
+            if (normalizeRarity(item.rarity) === 0 && match.rarity) item.rarity = normalizeRarity(match.rarity);
+        }
+    }
+    if (!item.magic) return `Error: "${item.name}" is not a magic item and cannot be attuned`;
+    const attunedCount = v2Inventory.filter(entry => entry.location === 'attuned').length;
+    if (attunedCount >= MAX_ATTUNEMENT) return `Error: all ${MAX_ATTUNEMENT} attunement slots are already used`;
     if (!isItemEquipped(item)) {
         item.location = 'equipped';
         if (item.type === 'armor') enforceSingleArmor(idx);

@@ -41,6 +41,7 @@ export const extensionSettings = {
     // Random events
     randomEventsEnabled: false,
     randomEventRole: 'user',
+    randomEventPlotRollEnabled: false,
     eventThresholds: null,
 
     // Strip widgets

@@ -29,6 +29,7 @@ export function loadV2Quests() {
             if (!q.title) q.title = '';
             if (!q.description) q.description = '';
             if (q.notes === undefined || q.notes === null) q.notes = '';
+            q.outcome = typeof q.outcome === 'string' ? q.outcome.trim() : '';
             if (!q.status) q.status = 'not_started';
             if (!q.priority || q.priority < 1 || q.priority > 3) q.priority = 1;
             if (!q.giver) q.giver = '';
@@ -76,6 +77,7 @@ export function loadV2Inventory() {
             if (!VALID_ITEM_TYPES.has(item.type)) item.type = 'none';
             if (item.magic === undefined) item.magic = false;
             if (item.magicNotes === undefined) item.magicNotes = '';
+            if (item.reqAttune === undefined) item.reqAttune = false;
             if (item.charges !== undefined && item.charges !== null && typeof item.charges !== 'number') {
                 item.charges = null;
             }

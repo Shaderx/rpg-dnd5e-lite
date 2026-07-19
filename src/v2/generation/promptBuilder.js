@@ -19,22 +19,21 @@ const PRIORITY_LABELS = { 1: 'Reminder', 2: 'Side Quest', 3: 'Main Quest' };
 export function buildV2QuestSection() {
     if (!v2Quests || v2Quests.length === 0) return '';
 
-    const active = v2Quests.filter(q => q.status !== 'completed' && q.status !== 'failed');
-    const done = v2Quests.filter(q => q.status === 'completed' || q.status === 'failed');
+    const indexed = v2Quests.map((quest, i) => ({ quest, index: i + 1 }));
+    const active = indexed.filter(({ quest }) => quest.status !== 'completed' && quest.status !== 'failed');
+    const done = indexed.filter(({ quest }) => quest.status === 'completed' || quest.status === 'failed');
 
     if (active.length === 0 && done.length === 0) return '';
 
     const lines = ['<quests>'];
-    let globalIdx = 1;
-
     if (active.length > 0) {
-        for (const q of active) {
+        for (const { quest: q, index } of active) {
             const p = PRIORITY_LABELS[q.priority] || 'Reminder';
             const meta = [];
             if (q.giver) meta.push(q.giver);
             if (q.location) meta.push(q.location);
             const metaStr = meta.length > 0 ? ` (${meta.join(', ')})` : '';
-            lines.push(`[#${globalIdx}] [${p}] ${q.title}${metaStr}`);
+            lines.push(`[#${index}] [${p}] ${q.title}${metaStr}`);
 
             const dateParts = [];
             if (q.dateCreated) dateParts.push(`Started: ${q.dateCreated}`);
@@ -57,18 +56,20 @@ export function buildV2QuestSection() {
             if (q.rewards?.items?.length > 0) rewards.push(...q.rewards.items);
             if (rewards.length > 0) lines.push(`  Reward: ${rewards.join(', ')}`);
 
-            globalIdx++;
         }
     }
 
     if (done.length > 0) {
         lines.push('Resolved:');
-        for (const q of done) {
+        for (const { quest: q, index } of done) {
             const p = PRIORITY_LABELS[q.priority] || 'Reminder';
             const tag = q.status === 'failed' ? 'FAILED' : 'done';
             const dateTag = q.dateCreated ? `, ${q.dateCreated}` : '';
-            lines.push(`[#${globalIdx}] [${p}] ${q.title} (${tag}${dateTag})`);
-            globalIdx++;
+            lines.push(`[#${index}] [${p}] ${q.title} (${tag}${dateTag})`);
+            const outcome = typeof q.outcome === 'string' ? q.outcome.trim() : '';
+            if (q.status === 'completed' && outcome) {
+                lines.push(`  Outcome: ${outcome}`);
+            }
         }
     }
 
@@ -83,6 +84,7 @@ function formatItemLine(item, globalIdx) {
     const typeTags = [];
     if (item.type && item.type !== 'none') typeTags.push(item.type);
     if (item.magic) typeTags.push('magic');
+    if (item.reqAttune) typeTags.push('requires-attunement');
     if (item.charges !== null && item.charges !== undefined) typeTags.push(`charges:${item.charges}`);
     const typeStr = typeTags.length > 0 ? ` {${typeTags.join(', ')}}` : '';
     const attunedTag = item.location === 'attuned' ? ' [attuned]' : '';
@@ -151,28 +153,14 @@ Format: <details><summary>game_actions</summary>[...actions...]</details>
 Each object needs "tool" + "action". [#N] from lists above = "index" for existing entries.
 
 == QUEST (tool:"quest") ==
-Priority levels:
-1: Reminder - A promise, hired ship/wagon, obligation, etc
-2: Side quest - Any quest that !Main Quest
-3: Main quest - Quest that alludes to the {{user}}'s plot background
-
-
-
-add: create a new quest:
-  {"tool":"quest","action":"add","title":"Slay the Manticore","priority":3,"giver":"Liora","location":"Northern Wastes","date":"15 Mirtul","duration":"3 days","description":"Hunt the beast threatening the village","objectives":[{"text":"Travel north"},{"text":"Find lair"}],${rewardsEx}}
-  Required: title
-  Optional: priority (default 1), giver, location, date (in-world date when quest was given), duration (e.g. "3 days", "1 month"), description, notes, objectives[{text,completed}], ${ms ? 'rewards{gold,items}' : 'rewards{xp,gold,items}'}
-  description = original quest briefing (set once on add). notes = optional initial progress summary.
-
-update: modify fields on an existing quest:
-  {"tool":"quest","action":"update","index":1,"notes":"Discovered fey gatehouse beneath warehouse. Gatekeeper accepted offering and opened crossing."}
-  description = original briefing (do not overwrite). notes = ongoing progress and discoveries (update freely).
-  Check off objectives using their [#N] number:
-  {"tool":"quest","action":"update","index":1,"objectives_update":[{"objective_index":1,"completed":true},{"objective_index":2,"completed":true}]}
-
-complete: mark quest done: {"tool":"quest","action":"complete","index":2}
-fail: mark quest failed: {"tool":"quest","action":"fail","index":3}
-remove: delete quest: {"tool":"quest","action":"remove","index":4}
+priority: 1 reminder/obligation; 2 side; 3 main/PC plot.
+add (title required): {"tool":"quest","action":"add","title":"Slay Manticore","priority":3,"giver":"Liora","location":"Wastes","date":"15 Mirtul","duration":"3 days","description":"Beast threatens village","objectives":[{"text":"Find lair"}],${rewardsEx}}
+Optional: priority(1), giver, location, date(in-world), duration, description, notes, objectives[{text,completed}], ${ms ? 'rewards{gold,items}' : 'rewards{xp,gold,items}'}. description=original briefing/set once; notes=progress.
+update: {"tool":"quest","action":"update","index":1,"notes":"Found gate; offering opened crossing."} Never overwrite description.
+objectives by [#N]: {"tool":"quest","action":"update","index":1,"objectives_update":[{"objective_index":1,"completed":true}]}
+complete (outcome required; ~15 words, result+impact): {"tool":"quest","action":"complete","index":2,"outcome":"Manticore slain; village safe, trade reopened."}
+fail: {"tool":"quest","action":"fail","index":3}
+remove: {"tool":"quest","action":"remove","index":4}
 
 == INVENTORY (tool:"inventory") ==
 Item types:
@@ -223,6 +211,7 @@ ${buildSidekickInventoryInstructions()}== RULES ==${msNote}
 - Do NOT mention game_actions in prose. It is invisible metadata.
 - Quest description is the original briefing. Never overwrite it on update. Put evolving progress in notes instead.
 - Equipment type auto-resolves stats from D&D database. Only 1 armor + 1 shield can be equipped.
+- Magic properties tagged requires-attunement are inactive unless the item is [attuned].
 - No gold/currency in inventory. Track items only.
 </game_state_actions>`;
 }

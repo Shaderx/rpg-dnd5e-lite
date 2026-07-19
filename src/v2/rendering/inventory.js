@@ -10,6 +10,7 @@ import { saveV2Inventory } from '../core/persistence.js';
 import { RARITY_LABELS, cycleRarity, normalizeRarity } from '../../features/inventoryRarity.js';
 import { bindTooltipEvents, showEquipmentTooltip, hideTooltip } from '../../rendering/tooltip.js';
 import { fuzzyLookupItem, searchEquipment, searchMagicItems } from '../../features/sidekick.js';
+import { compactMagicItemNotes } from '../../features/magicVariants.js';
 import { renderV2CharacterPanel } from './character.js';
 
 let dragSrcIdx = null;
@@ -105,7 +106,8 @@ function getMoveButtonState(item) {
     }
     if (loc === 'equipped') {
         if (item.magic) {
-            return { icon: 'fa-shield-halved', cls: '', title: 'Equipped — click to attune' };
+            const requirement = item.reqAttune ? ' (required)' : '';
+            return { icon: 'fa-shield-halved', cls: '', title: `Equipped — click to attune${requirement}` };
         }
         return { icon: 'fa-shield-halved', cls: '', title: 'Equipped — click to store' };
     }
@@ -390,9 +392,15 @@ function openItemInfoModal(idx) {
                 if (matchObj) {
                     pendingMatch = matchObj;
                     baseItemCleared = false;
-                    baseName.textContent = matchObj.name;
+                    baseName.textContent = matchObj._baseItemName || matchObj.name;
                     baseDisplay.style.display = '';
                     searchInput.value = matchObj.name;
+                    if (matchObj._variant) {
+                        magicCheck.checked = true;
+                        magicFields.style.display = '';
+                        notesInput.value = compactMagicItemNotes(matchObj);
+                        chargesInput.value = typeof matchObj.charges === 'number' ? matchObj.charges : '';
+                    }
                     resultsDiv.innerHTML = '';
                 }
             });
@@ -481,34 +489,57 @@ function openItemInfoModal(idx) {
 }
 
 function applyEquipmentMatch(item, kind, match) {
+    const common = {
+        name: match._baseItemName || match.name,
+        magicName: match._variant ? match.name : null,
+        reqAttune: !!match.reqAttune,
+        _magic: !!match._magic,
+        _variant: !!match._variant,
+    };
     if (kind === 'armor') {
         item.equipmentData = {
-            name: match.name,
+            ...common,
             type: match._armorType || match.type || 'LA',
             ac: match.ac || 10,
             dexCap: match._armorType === 'MA' ? 2 : (match._armorType === 'HA' ? 0 : null),
             strReq: match.strength || match.strReq || 0,
             stealthDis: !!match.stealth || !!match.stealthDis,
             bonusAc: match.bonusAc || (match.bonusWeapon ? parseInt(String(match.bonusWeapon).replace(/[^-\d]/g, '')) : 0) || 0,
-            _magic: !!match._magic,
         };
     } else if (kind === 'shield') {
         const shieldBonusAc = match.bonusAc ? (parseInt(String(match.bonusAc).replace(/[^-\d]/g, '')) || 0) : 0;
-        item.equipmentData = { name: match.name, ac: (match.ac || 2) + shieldBonusAc, _magic: !!match._magic };
+        item.equipmentData = { ...common, ac: (match.ac || 2) + shieldBonusAc };
     } else if (kind === 'weapon') {
         item.equipmentData = {
-            name: match.name,
+            ...common,
             damageDice: match.dmg1 || match.damageDice || '1d6',
             damageType: match.dmgType || match.damageType || 'slashing',
             properties: match.property || match.properties || [],
             isRanged: !!(match.range || (match.property || []).some(p => typeof p === 'string' && (p === 'A' || p === 'AF'))),
             bonus: match.bonusWeapon ? parseInt(String(match.bonusWeapon).replace(/[^-\d]/g, '')) || 0 : 0,
-            _magic: !!match._magic,
         };
     }
     if (match._magic && !item.magic) {
         item.magic = true;
     }
+    if (match._variant) {
+        item.name = match.name;
+        item.reqAttune = !!match.reqAttune;
+        item.rarity = normalizeRarity(match.rarity);
+        if (typeof match.charges === 'number') item.charges = match.charges;
+    }
+}
+
+/** Resolve an exact canonical magic-equipment name entered as plain text. */
+function autoResolveMagicEquipment(item) {
+    if (!item?.name) return false;
+    const match = fuzzyLookupItem(item.name);
+    if (!match?._magic || !['weapon', 'armor', 'shield'].includes(match._kind)) return false;
+
+    item.type = match._kind;
+    applyEquipmentMatch(item, item.type, match);
+    if (match._variant) item.magicNotes = compactMagicItemNotes(match);
+    return true;
 }
 
 // ─── Event Binding ───────────────────────────────────────────
@@ -584,6 +615,7 @@ function bindV2InventoryEvents(container) {
             const idx = parseInt(btn.dataset.idx);
             if (!v2Inventory[idx]) return;
             const item = v2Inventory[idx];
+            autoResolveMagicEquipment(item);
 
             if (item.location === 'stored') {
                 item.location = 'equipped';
@@ -628,7 +660,7 @@ function bindV2InventoryEvents(container) {
                 if (oldName !== newName) {
                     invalidateTooltipCache(oldName);
                     item.name = newName;
-                    if (item.type !== 'none') refreshEquipmentData(idx);
+                    if (!autoResolveMagicEquipment(item) && item.type !== 'none') refreshEquipmentData(idx);
                     persist();
                     renderV2Inventory();
                 }
@@ -780,31 +812,43 @@ function selectEquipmentDataOnly(idx, kind, match) {
     if (!item) return;
 
     item.magic = !!match._magic;
+    const common = {
+        name: match._baseItemName || match.name,
+        magicName: match._variant ? match.name : null,
+        reqAttune: !!match.reqAttune,
+        _magic: !!match._magic,
+        _variant: !!match._variant,
+    };
 
     if (kind === 'armor') {
         item.equipmentData = {
-            name: match.name,
+            ...common,
             type: match._armorType || match.type || 'LA',
             ac: match.ac || 10,
             dexCap: match._armorType === 'MA' ? 2 : (match._armorType === 'HA' ? 0 : null),
             strReq: match.strength || match.strReq || 0,
             stealthDis: !!match.stealth || !!match.stealthDis,
             bonusAc: match.bonusAc || (match.bonusWeapon ? parseInt(String(match.bonusWeapon).replace(/[^-\d]/g, '')) : 0) || 0,
-            _magic: !!match._magic,
         };
     } else if (kind === 'shield') {
         const shieldBonusAc = match.bonusAc ? (parseInt(String(match.bonusAc).replace(/[^-\d]/g, '')) || 0) : 0;
-        item.equipmentData = { name: match.name, ac: (match.ac || 2) + shieldBonusAc, _magic: !!match._magic };
+        item.equipmentData = { ...common, ac: (match.ac || 2) + shieldBonusAc };
     } else if (kind === 'weapon') {
         item.equipmentData = {
-            name: match.name,
+            ...common,
             damageDice: match.dmg1 || match.damageDice || '1d6',
             damageType: match.dmgType || match.damageType || 'slashing',
             properties: match.property || match.properties || [],
             isRanged: !!(match.range || (match.property || []).some(p => typeof p === 'string' && (p === 'A' || p === 'AF'))),
             bonus: match.bonusWeapon ? parseInt(String(match.bonusWeapon).replace(/[^-\d]/g, '')) || 0 : 0,
-            _magic: !!match._magic,
         };
+    }
+    if (match._variant) {
+        item.name = match.name;
+        item.magicNotes = compactMagicItemNotes(match);
+        item.reqAttune = !!match.reqAttune;
+        item.rarity = normalizeRarity(match.rarity);
+        if (typeof match.charges === 'number') item.charges = match.charges;
     }
 }
 
@@ -817,7 +861,9 @@ export function addV2InventoryItemFromInput() {
     const name = input.value.trim();
     if (!name) return;
 
-    v2Inventory.push(createDefaultItem({ name }));
+    const item = createDefaultItem({ name });
+    autoResolveMagicEquipment(item);
+    v2Inventory.push(item);
     input.value = '';
     persist();
     renderV2Inventory();
