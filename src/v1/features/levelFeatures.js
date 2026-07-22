@@ -16,7 +16,7 @@
  *     classSpellList?, grantedSpell?, filterByLevel?, skillList?, spellFilter? }
  */
 
-import { ASI_LEVELS } from '../core/constants.js';
+import { ASI_LEVELS, SKILL_LABELS } from '../core/constants.js';
 
 // ============================================================
 // FIGHTING STYLE OPTIONS
@@ -870,9 +870,10 @@ export function computeCompanionStats(companionType, rangerLevel, profBonus, wis
  * @param {string} classKey
  * @param {string|null} subclassName
  * @param {number} level - Current class level
- * @returns {{ bonusCantrips: object[], bonusSpells: object[], draconicElement: string|null, chosenFeatures: string[], metamagic: string[], invocations: string[], pactBoon: string|null, companion: string|null, maneuvers: string[], arcaneShots: string[], proficiencyPicks: object[] }}
+ * @param {string[]} cantripsKnown - Current cantrips for prerequisite validation
+ * @returns {{ bonusCantrips: object[], bonusSpells: object[], draconicElement: string|null, chosenFeatures: string[], metamagic: string[], invocations: string[], pactBoon: string|null, companion: string|null, maneuvers: string[], arcaneShots: string[], proficiencyPicks: object[], choices: object[] }}
  */
-export function collectLevelChoiceEffects(levelChoices, classKey, subclassName, level) {
+export function collectLevelChoiceEffects(levelChoices, classKey, subclassName, level, cantripsKnown = []) {
     const result = {
         bonusCantrips: [],
         bonusSpells: [],
@@ -886,55 +887,145 @@ export function collectLevelChoiceEffects(levelChoices, classKey, subclassName, 
         arcaneShots: [],
         kenseiWeapons: [],
         proficiencyPicks: [],
+        choices: [],
     };
 
     if (!levelChoices) return result;
 
-    for (const [, choices] of Object.entries(levelChoices)) {
-        for (const [featureId, data] of Object.entries(choices || {})) {
-            if (!data) continue;
+    // Resolve from the definitions that actually apply to this character instead
+    // of trusting every saved key. This prevents old subclass and higher-level
+    // choices from leaking into stats or prompt injection after a rebuild.
+    const applicableFeatures = getLevelFeatures(classKey, subclassName, level)
+        .filter(feature => feature.type !== 'asi');
+    const pactFeature = applicableFeatures.find(feature => feature.id === 'pact-boon');
+    const pactData = pactFeature ? levelChoices?.[pactFeature.level]?.[pactFeature.id] : null;
+    const activePactBoon = pactFeature && pactData
+        ? resolveLevelFeatureSelections(pactFeature, pactData, level)[0]?.id || null
+        : null;
 
-            // Single-select features
-            if (data.selected) {
-                if (featureId === 'fighting-style' || featureId === 'additional-style') {
-                    const featureName = fightingStyleToFeatureName(data.selected);
-                    if (featureName) result.chosenFeatures.push(featureName);
+    for (const feature of applicableFeatures) {
+        const featureId = feature.id;
+        const data = levelChoices?.[feature.level]?.[featureId];
+        if (!data) continue;
 
-                    const styleDef = getFightingStyleOption(classKey, data.selected);
-                    if (styleDef?.hasCantrips && data.cantrips?.length) {
-                        for (const name of data.cantrips) {
-                            result.bonusCantrips.push({ name, source: `${styleDef.label} (${styleDef.cantripClass})` });
-                        }
+        const resolvedFeature = feature.id === 'invocations'
+            ? {
+                ...feature,
+                restrictToOptions: true,
+                options: filterByPrereqs(feature.options || [], level, activePactBoon, cantripsKnown)
+                    .filter(option => option.eligible),
+            }
+            : feature;
+        const selections = resolveLevelFeatureSelections(resolvedFeature, data, level);
+        if (selections.length > 0) {
+            result.choices.push({
+                level: feature.level,
+                id: featureId,
+                type: feature.type,
+                label: feature.label,
+                source: feature.source,
+                selections,
+            });
+        }
+
+        const selected = selections[0]?.id || null;
+        const selectedMulti = selections.map(selection => selection.id);
+
+        // Single-select features
+        if (selected && (feature.type === 'single-select' || feature.type === 'companion')) {
+            if (featureId === 'fighting-style' || featureId === 'additional-style') {
+                const featureName = fightingStyleToFeatureName(selected);
+                if (featureName) result.chosenFeatures.push(featureName);
+
+                const styleDef = (feature.options || []).find(option => option.id === selected)
+                    || getFightingStyleOption(classKey, selected);
+                if (styleDef?.hasCantrips && data.cantrips?.length) {
+                    for (const name of data.cantrips) {
+                        result.bonusCantrips.push({ name, source: `${styleDef.label} (${styleDef.cantripClass})` });
                     }
                 }
+            }
 
-                if (featureId === 'divine-affinity') {
-                    const affinityDef = DIVINE_AFFINITIES.find(a => a.id === data.selected);
-                    if (affinityDef?.grantSpell) {
-                        result.bonusSpells.push({ name: affinityDef.grantSpell, source: 'Divine Soul (Affinity)', alwaysPrepared: true });
-                    }
+            if (featureId === 'divine-affinity') {
+                const affinityDef = DIVINE_AFFINITIES.find(a => a.id === selected);
+                if (affinityDef?.grantSpell) {
+                    result.bonusSpells.push({ name: affinityDef.grantSpell, source: 'Divine Soul (Affinity)', alwaysPrepared: true });
                 }
-
-                if (featureId === 'draconic-element') result.draconicElement = data.selected;
-                if (featureId === 'pact-boon') result.pactBoon = data.selected;
-                if (featureId === 'primal-companion') result.companion = data.selected;
             }
 
-            // Multi-select features
-            if (data.selectedMulti && Array.isArray(data.selectedMulti)) {
-                if (featureId === 'metamagic') result.metamagic = data.selectedMulti;
-                if (featureId === 'invocations') result.invocations = data.selectedMulti;
-                if (featureId === 'maneuvers') result.maneuvers = data.selectedMulti;
-                if (featureId === 'arcane-shots') result.arcaneShots = data.selectedMulti;
-                if (featureId === 'kensei-weapons') result.kenseiWeapons = data.selectedMulti;
-            }
+            if (featureId === 'draconic-element') result.draconicElement = selected;
+            if (featureId === 'pact-boon') result.pactBoon = selected;
+            if (featureId === 'primal-companion') result.companion = selected;
+        }
 
-            // Proficiency picks
-            if (data.picks && Array.isArray(data.picks)) {
-                result.proficiencyPicks.push({ featureId, picks: data.picks });
-            }
+        // Multi-select features
+        if (feature.type === 'multi-select' && selectedMulti.length > 0) {
+            if (featureId === 'metamagic') result.metamagic = selectedMulti;
+            if (featureId === 'invocations') result.invocations = selectedMulti;
+            if (featureId === 'maneuvers') result.maneuvers = selectedMulti;
+            if (featureId === 'arcane-shots') result.arcaneShots = selectedMulti;
+            if (featureId === 'kensei-weapons') result.kenseiWeapons = selectedMulti;
+        }
+
+        // Proficiency picks
+        if (feature.type === 'proficiency-pick' && selectedMulti.length > 0) {
+            result.proficiencyPicks.push({ featureId, picks: selectedMulti });
         }
     }
 
     return result;
+}
+
+function resolveLevelFeatureSelections(feature, data, characterLevel) {
+    let rawValues = [];
+    let maxSelections = 1;
+    if (feature.type === 'single-select' || feature.type === 'companion') {
+        if (data.selected) rawValues = [data.selected];
+    } else if (feature.type === 'multi-select') {
+        rawValues = Array.isArray(data.selectedMulti) ? data.selectedMulti : [];
+        maxSelections = getMultiSelectCount(feature, characterLevel);
+    } else if (feature.type === 'proficiency-pick' || feature.type === 'spell-pick') {
+        rawValues = Array.isArray(data.picks) ? data.picks : [];
+        maxSelections = feature.count || (feature.type === 'spell-pick' ? 2 : 1);
+    }
+
+    const seen = new Set();
+    const selections = [];
+    for (const rawValue of rawValues) {
+        const id = String(rawValue || '').trim();
+        if (!id || seen.has(id)) continue;
+
+        const option = (feature.options || []).find(candidate => candidate.id === id);
+        // Defined option lists are authoritative. Ignore obsolete or forged ids,
+        // while free-form spell/proficiency pickers retain their selected values.
+        if ((feature.restrictToOptions || feature.options?.length) && !option) continue;
+
+        seen.add(id);
+        selections.push({
+            id,
+            label: option?.label || (feature.type === 'spell-pick' ? id : formatChoiceLabel(id)),
+            desc: option?.desc || '',
+        });
+        if (selections.length >= maxSelections) break;
+    }
+    return selections;
+}
+
+const TOOL_PICK_LABELS = {
+    alchemist: 'Alchemist\'s Supplies', brewer: 'Brewer\'s Supplies', calligrapher: 'Calligrapher\'s Supplies',
+    carpenter: 'Carpenter\'s Tools', cartographer: 'Cartographer\'s Tools', cobbler: 'Cobbler\'s Tools',
+    cook: 'Cook\'s Utensils', glassblower: 'Glassblower\'s Tools', jeweler: 'Jeweler\'s Tools',
+    leatherworker: 'Leatherworker\'s Tools', mason: 'Mason\'s Tools', painter: 'Painter\'s Supplies',
+    potter: 'Potter\'s Tools', smith: 'Smith\'s Tools', tinker: 'Tinker\'s Tools',
+    weaver: 'Weaver\'s Tools', woodcarver: 'Woodcarver\'s Tools',
+};
+
+function formatChoiceLabel(value) {
+    if (SKILL_LABELS[value]) return SKILL_LABELS[value];
+    if (TOOL_PICK_LABELS[value]) return TOOL_PICK_LABELS[value];
+    return value
+        .split(/[\s-]+/)
+        .filter(Boolean)
+        .map(part => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ');
 }

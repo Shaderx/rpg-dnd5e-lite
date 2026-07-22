@@ -1,21 +1,23 @@
 /**
  * V2 Inline Game Actions Parser
  * Extracts JSON action blocks from LLM response text and routes them
- * to the existing quest/inventory handlers. Snapshots state before
+ * to the existing state handlers. Snapshots state before
  * applying so changes can be reverted.
  */
 
 import { v2Quests, v2Inventory, setV2Quests, setV2Inventory } from '../core/state.js';
-import { sidekicks, setSidekicks, combatAutomation, setCombatAutomation } from '../../core/state.js';
+import { sidekicks, setSidekicks, combatAutomation, setCombatAutomation, spellLog, setSpellLog } from '../../core/state.js';
 import { saveV2Quests, saveV2Inventory } from '../core/persistence.js';
-import { saveSidekicks, saveCombatAutomation } from '../../core/persistence.js';
+import { saveSidekicks, saveCombatAutomation, saveSpellLog } from '../../core/persistence.js';
 import { renderV2Quests } from '../rendering/quests.js';
 import { renderV2Inventory } from '../rendering/inventory.js';
 import { renderSidekickCards } from '../../rendering/sidekick.js';
+import { renderSpellLog } from '../../rendering/spellLog.js';
 import { handleQuestAction } from './questTool.js';
 import { handleInventoryAction } from './inventoryTool.js';
 import { handleSidekickInventoryAction } from './sidekickInventoryTool.js';
 import { handleCombatAction } from './combatTool.js';
+import { handleReactionAction } from './reactionTool.js';
 import { captureCombatControllerState, getCombatChatKey, restoreCombatControllerState } from '../../features/combatAutomation.js';
 import { updateDiceDisplay } from '../../features/dice.js';
 import { updateStripWidgets } from '../../ui/desktop.js';
@@ -29,6 +31,17 @@ const RARITY_NAME_TO_INT = {
 };
 
 let _backup = null;
+let _reactionActionSequence = 0;
+
+function nextReactionActionId() {
+    _reactionActionSequence++;
+    return `llm-reaction-${Date.now()}-${_reactionActionSequence}`;
+}
+
+export function removeReactionGameActionEntries(log, ids) {
+    const revertedIds = new Set(ids || []);
+    return (Array.isArray(log) ? log : []).filter(entry => !revertedIds.has(entry._gameActionId));
+}
 
 /**
  * Normalize rarity from string or number to integer (0-5).
@@ -84,10 +97,12 @@ export function parseAndApplyGameActions(messageText) {
         quests: JSON.parse(JSON.stringify(v2Quests)),
         inventory: JSON.parse(JSON.stringify(v2Inventory)),
         sidekicks: JSON.parse(JSON.stringify(sidekicks)),
+        reactionLogEntryIds: [],
         combatAutomation: JSON.parse(JSON.stringify(combatAutomation)),
         combatController: captureCombatControllerState(),
     };
 
+    let reactionLogChanged = false;
     for (const action of actions) {
         if (!action || typeof action !== 'object') continue;
 
@@ -116,6 +131,15 @@ export function parseAndApplyGameActions(messageText) {
                     updateDiceDisplay();
                     updateStripWidgets();
                     break;
+                case 'reaction':
+                    {
+                        if (reactionLogChanged) throw new Error('only one reaction may be logged per response');
+                        const gameActionId = nextReactionActionId();
+                        response = handleReactionAction(args, { gameActionId });
+                        _backup.reactionLogEntryIds.push(gameActionId);
+                    }
+                    reactionLogChanged = true;
+                    break;
                 default:
                     response = `Unknown tool: ${tool}`;
                     result.errors.push(response);
@@ -135,6 +159,7 @@ export function parseAndApplyGameActions(messageText) {
         console.log(`[D&D 5e V2] Applied ${result.applied} game action(s)` +
             (result.errors.length > 0 ? `, ${result.errors.length} error(s)` : ''));
     }
+    if (reactionLogChanged) renderSpellLog();
 
     return result;
 }
@@ -164,6 +189,13 @@ export function revertGameActions() {
     saveV2Inventory(_backup.inventory);
     renderV2Quests();
     renderV2Inventory();
+
+    if (_backup.reactionLogEntryIds?.length) {
+        const retainedLog = removeReactionGameActionEntries(spellLog, _backup.reactionLogEntryIds);
+        setSpellLog(retainedLog);
+        saveSpellLog(retainedLog);
+        renderSpellLog();
+    }
 
     if (_backup.sidekicks) {
         setSidekicks(_backup.sidekicks);

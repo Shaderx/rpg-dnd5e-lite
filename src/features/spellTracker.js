@@ -20,6 +20,7 @@ const DAMAGE_TYPES = new Set([
 const SHORT_REST_REGEX = /\bshort\s+rest(?:s|ed|ing)?\b/i;
 // End/stop/drop/break concentration: "end concentration [Detect Magic]", "stop concentrating [Shield of Faith]"
 const DROP_CONC_REGEX = /(?:end|stop|drop|break|lose|cancel)\s+(?:concentrat(?:ion|ing)|conc)\s+(?:on\s+)?\[([^[\]]+)\]/gi;
+const AUTO_LONG_REST_START_MINUTES = 6 * 60;
 
 /**
  * Maps conjugated forms of action keywords back to their base verb.
@@ -267,6 +268,46 @@ function interleaveManualEntries(scanned, manual) {
 }
 
 /**
+ * Build a stable identity for a chat-derived entry. Timestamps are deliberately
+ * excluded because a newly received assistant header can update the timestamp
+ * assigned to the preceding user message during a refresh.
+ */
+function scannedEntryIdentity(entry) {
+    if (!entry || entry._manual || !Number.isInteger(entry.msgIndex)) return null;
+    return JSON.stringify([
+        entry.msgIndex,
+        entry.type || '',
+        entry.spell || '',
+        entry.action || '',
+        entry.details || '',
+        entry.chosenElement || '',
+    ]);
+}
+
+/**
+ * Carry UI-owned state across a chat rescan. Multiple identical casts in one
+ * message are matched in their original order so dismissing one does not
+ * accidentally dismiss all of them.
+ */
+function preserveScannedEntryState(scanned, previous) {
+    const previousByIdentity = new Map();
+
+    for (const entry of previous) {
+        const identity = scannedEntryIdentity(entry);
+        if (!identity) continue;
+        if (!previousByIdentity.has(identity)) previousByIdentity.set(identity, []);
+        previousByIdentity.get(identity).push(entry);
+    }
+
+    for (const entry of scanned) {
+        const identity = scannedEntryIdentity(entry);
+        const matches = identity ? previousByIdentity.get(identity) : null;
+        const previousEntry = matches?.shift();
+        if (previousEntry?.dismissed) entry.dismissed = true;
+    }
+}
+
+/**
  * Scan ALL chat messages and return an array of parsed spell/rest entries.
  * Includes hidden messages (is_system) so casts survive ST summarization.
  * Does NOT modify state or persist — purely a read operation.
@@ -294,6 +335,7 @@ function scanChatForSpells({ skipLastAssistant = false } = {}) {
     let lastDateNorm = null;
     let lastDateTokens = null;
     let lastTime = null;
+    let pendingDateChange = false;
 
     for (let i = 0; i < chat.length; i++) {
         const msg = chat[i];
@@ -308,12 +350,16 @@ function scanChatForSpells({ skipLastAssistant = false } = {}) {
                 const dateChanged = lastDateNorm
                     && newDateNorm !== lastDateNorm
                     && newDateTokens !== lastDateTokens;
-                if (dateChanged && autoLongRestEnabled) {
+                if (dateChanged) pendingDateChange = true;
+
+                const isMorningOrLater = timeToMinutes(header.time) >= AUTO_LONG_REST_START_MINUTES;
+                if (pendingDateChange && isMorningOrLater && autoLongRestEnabled) {
                     parsed.push({
                         type: 'rest',
                         date: newDate,
                         text: `${userName} full rested here recovering all spell slots.`,
                     });
+                    pendingDateChange = false;
                 }
                 lastDate = newDate;
                 lastDateNorm = newDateNorm;
@@ -398,6 +444,7 @@ export function refreshSpellLog({ skipLastAssistant = false } = {}) {
 
     const manualEntries = spellLog.filter(e => e._manual);
     const parsed = scanChatForSpells({ skipLastAssistant });
+    preserveScannedEntryState(parsed, spellLog);
     interleaveManualEntries(parsed, manualEntries);
 
     const trimmed = trimToOneLongRest(parsed);
@@ -418,9 +465,11 @@ export function hardRefreshSpellLog() {
  * Manually add a spell cast entry at the current header date/time.
  * @param {string} spellName
  * @param {string} [details] - optional details string (e.g. "1st Level")
+ * @param {{ reaction?: boolean, time?: string|null, gameActionId?: string }} [options]
+ * @returns {object|null} The added spell-log entry, or null when no name was given
  */
-export function addManualSpellCast(spellName, details = '') {
-    if (!spellName) return;
+export function addManualSpellCast(spellName, details = '', options = {}) {
+    if (!spellName) return null;
     const context = getContext();
 
     let currentDate = null;
@@ -437,19 +486,22 @@ export function addManualSpellCast(spellName, details = '') {
     const entry = {
         type: 'cast',
         spell: spellName,
-        time: currentTime,
+        time: options.time !== undefined ? options.time : currentTime,
         date: currentDate,
         msgIndex: null,
         _edited: true,
         _manual: true,
     };
     if (details) entry.details = details;
+    if (options.reaction) entry._reaction = true;
+    if (options.gameActionId) entry._gameActionId = options.gameActionId;
 
     spellLog.push(entry);
 
     const trimmed = trimToOneLongRest(spellLog);
     setSpellLog(trimmed);
     saveSpellLog(trimmed);
+    return entry;
 }
 
 /**

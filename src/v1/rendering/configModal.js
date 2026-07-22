@@ -2390,7 +2390,7 @@ async function populateSpells() {
 
         // Level choice effects (Divine Soul affinity, fighting style cantrips, spell picks)
         if (classKey) {
-            const fx = collectLevelChoiceEffects(wizState.levelChoices, classKey, wizState.subclassName, level);
+            const fx = collectLevelChoiceEffects(wizState.levelChoices, classKey, wizState.subclassName, level, wizState.knownCantrips || []);
             for (const bc of fx.bonusCantrips) add(`${bc.name} (cantrip, ${bc.source})`);
             for (const bs of fx.bonusSpells) add(`${bs.name} (${bs.source}${bs.alwaysPrepared ? ', always prepared' : ''})`);
         }

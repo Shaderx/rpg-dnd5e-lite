@@ -136,11 +136,11 @@ export function buildToolInstructionsSection() {
     const ms = extensionSettings.milestoneXP;
     const hasSidekickTool = !!(sidekicks && sidekicks.some(sk => sk.enabled));
     const trackedState = hasSidekickTool
-        ? 'quests, inventory, sidekick inventory, or combat tracking'
-        : 'quests, inventory, or combat tracking';
+        ? 'quests, inventory, sidekick inventory, combat tracking, or an armed reaction spell log'
+        : 'quests, inventory, combat tracking, or an armed reaction spell log';
     const availableTools = hasSidekickTool
-        ? 'quest, inventory, sidekick_inventory, combat'
-        : 'quest, inventory, combat';
+        ? 'quest, inventory, sidekick_inventory, combat, reaction'
+        : 'quest, inventory, combat, reaction';
     const rewardsEx = ms
         ? '"rewards":{"gold":200,"items":["Manticore Hide"]}'
         : '"rewards":{"xp":500,"gold":200,"items":["Manticore Hide"]}';
@@ -204,6 +204,9 @@ add: {"tool":"combat","action":"add","side":"enemy","name":"Kobold","count":2,"a
 modify [#N]: {"tool":"combat","action":"modify","side":"enemy","index":1,"count":1,"attacks":2}
   count 0 removes that group.
 end: {"tool":"combat","action":"end"}
+
+== ARMED REACTION LOG (tool:"reaction") ==
+If a Prepared Reaction triggers in prose, log only one—the highest-priority applicable [#N] (lowest number): {"tool":"reaction","action":"log","index":1}. Use the index only; never log an unarmed spell.
 
 ${buildSidekickInventoryInstructions()}== RULES ==${msNote}
 - Only output game_actions when state actually changed. Omit entirely if nothing changed.

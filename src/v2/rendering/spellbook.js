@@ -366,6 +366,7 @@ export function renderV2Spellbook() {
         const spellData = lookupSpellSync(spell.baseName || spell.name);
         const reaction = isReactionSpell(spellData);
         const armed = reaction && isReactionArmed(spell.name);
+        const reactionIndex = armed ? characterV2.preparedReactions.indexOf(spell.name) + 1 : null;
 
         let sourceTag = '';
         if (spell.source.startsWith('feat:')) sourceTag = `<span class="dnd-v1-spell-source-tag">${esc(spell.source.replace('feat:', ''))}</span>`;
@@ -383,7 +384,7 @@ export function renderV2Spellbook() {
         const reactionClasses = reaction ? ` dnd-reaction-spell${armed ? ' dnd-reaction-armed' : ''}` : '';
         const reactionAttr = reaction ? ' data-reaction="true"' : '';
         const reactionTag = reaction
-            ? `<span class="dnd-reaction-tag${armed ? ' dnd-reaction-tag--armed' : ''}" title="Reaction — click to ${armed ? 'disarm' : 'arm'}">⚡</span>`
+            ? `<span class="dnd-reaction-tag${armed ? ' dnd-reaction-tag--armed' : ''}" title="${reactionIndex ? `Priority #${reactionIndex} · ` : ''}Click to ${armed ? 'disarm' : 'arm'} · Shift-click to log · Ctrl-click to copy">⚡${reactionIndex ? ` #${reactionIndex}` : ''}</span>`
             : '';
 
         const nocAttr = spell.noConc ? ` data-noconc='true' data-basename='${esc(spell.baseName || '')}'` : '';
@@ -413,6 +414,37 @@ export function renderV2Spellbook() {
     bindSpellbookEvents(list, freeCastUsage, metamagicOptions);
 }
 
+function copySpellCast(el, freeCastUsage, metamagicOptions) {
+    const name = el.dataset.spell;
+    const noConc = el.dataset.noconc === 'true';
+    const lookupName = noConc ? (el.dataset.basename || name) : name;
+    const spellData = lookupSpellSync(lookupName);
+    const level = spellData?.level !== undefined ? formatLevel(spellData.level) : '?';
+    const freeCast = el.dataset.freecast;
+    const usage = freeCast ? getFreeCastUsage(freeCastUsage, name) : null;
+    const includeFree = freeCast && freeCast !== 'at will' && usage?.available !== false;
+    const isConcentration = !noConc && !!spellData?.duration?.[0]?.concentration;
+    const mmSuffix = buildMetamagicClipboardSuffix(metamagicOptions);
+
+    let elementToken = '';
+    if (spellData && isPlayerChosenDamageType(spellData, collectSpellScalingText(spellData))) {
+        const stats = computeV2CharacterStats(characterV2);
+        const draconicEl = stats?.empoweredDamageType;
+        const defaultEl = draconicEl || (spellData.damageInflict?.[0]) || null;
+        if (defaultEl) elementToken = `, ${defaultEl.charAt(0).toUpperCase() + defaultEl.slice(1)}`;
+    }
+
+    let text = `[${name}, ${level}`;
+    if (includeFree) text += ', Free';
+    if (isConcentration) text += ', Conc';
+    text += elementToken + mmSuffix + ']';
+    navigator.clipboard.writeText(text).then(() => {
+        if (typeof toastr !== 'undefined') {
+            toastr.success(`Copied: ${text}`, '', { timeOut: 1500 });
+        }
+    }).catch(() => {});
+}
+
 function bindSpellbookEvents(container, freeCastUsage, metamagicOptions) {
     container.querySelectorAll('.dnd-spellbook-item').forEach(el => {
         el.addEventListener('mouseenter', () => {
@@ -427,11 +459,18 @@ function bindSpellbookEvents(container, freeCastUsage, metamagicOptions) {
             const name = el.dataset.spell;
 
             if (el.dataset.reaction === 'true') {
+                if (e.ctrlKey || e.metaKey) {
+                    copySpellCast(el, freeCastUsage, metamagicOptions);
+                    return;
+                }
                 if (e.shiftKey) {
                     const lookupName = el.dataset.basename || name;
                     const sd = lookupSpellSync(lookupName);
-                    const lvl = sd?.level ? formatLevel(sd.level) : '';
-                    addManualSpellCast(name, lvl);
+                    const lvl = sd?.level !== undefined ? formatLevel(sd.level) : '';
+                    addManualSpellCast(name, lvl, { reaction: true });
+                    import('../../rendering/spellLog.js')
+                        .then(({ renderSpellLog }) => renderSpellLog())
+                        .catch(() => {});
                     if (typeof toastr !== 'undefined') {
                         toastr.success(`Logged reaction: ${name}`, '', { timeOut: 1500 });
                     }
@@ -447,33 +486,7 @@ function bindSpellbookEvents(container, freeCastUsage, metamagicOptions) {
                 return;
             }
 
-            const noConc = el.dataset.noconc === 'true';
-            const lookupName = noConc ? (el.dataset.basename || name) : name;
-            const spellData = lookupSpellSync(lookupName);
-            const level = spellData?.level !== undefined ? formatLevel(spellData.level) : '?';
-            const freeCast = el.dataset.freecast;
-            const usage = freeCast ? getFreeCastUsage(freeCastUsage, name) : null;
-            const includeFree = freeCast && freeCast !== 'at will' && usage?.available !== false;
-            const isConcentration = !noConc && !!spellData?.duration?.[0]?.concentration;
-            const mmSuffix = buildMetamagicClipboardSuffix(metamagicOptions);
-
-            let elementToken = '';
-            if (spellData && isPlayerChosenDamageType(spellData, collectSpellScalingText(spellData))) {
-                const stats = computeV2CharacterStats(characterV2);
-                const draconicEl = stats?.empoweredDamageType;
-                const defaultEl = draconicEl || (spellData.damageInflict?.[0]) || null;
-                if (defaultEl) elementToken = `, ${defaultEl.charAt(0).toUpperCase() + defaultEl.slice(1)}`;
-            }
-
-            let text = `[${name}, ${level}`;
-            if (includeFree) text += ', Free';
-            if (isConcentration) text += ', Conc';
-            text += elementToken + mmSuffix + ']';
-            navigator.clipboard.writeText(text).then(() => {
-                if (typeof toastr !== 'undefined') {
-                    toastr.success(`Copied: ${text}`, '', { timeOut: 1500 });
-                }
-            }).catch(() => {});
+            copySpellCast(el, freeCastUsage, metamagicOptions);
         });
     });
 }

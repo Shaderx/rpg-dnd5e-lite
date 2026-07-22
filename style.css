@@ -1727,6 +1727,30 @@
     min-width: 2.2em;
     text-align: center;
 }
+.dnd-count-config-btn {
+    appearance: none;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 0.25em;
+    padding: 0.15em 0.3em;
+    font-family: inherit;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.dnd-count-control-ally .dnd-count-config-btn:hover,
+.dnd-count-control-ally .dnd-count-config-btn:focus-visible {
+    color: #81c784;
+    border-color: rgba(129,199,132,0.3);
+    background: rgba(129,199,132,0.1);
+    outline: none;
+}
+.dnd-count-control-enemy .dnd-count-config-btn:hover,
+.dnd-count-control-enemy .dnd-count-config-btn:focus-visible {
+    color: #e57373;
+    border-color: rgba(229,115,115,0.3);
+    background: rgba(229,115,115,0.1);
+    outline: none;
+}
 
 /* Roll results */
 .dnd-roll-result {
@@ -2228,8 +2252,18 @@
 .dnd-collapsible-body {
     flex: 1;
     overflow-y: auto;
+    overflow-x: hidden;
     min-height: 0;
     padding: 0 0.5em 0.4em;
+}
+/* Keep module scrolling functional without inheriting host/theme scrollbar chrome. */
+.dnd-panel .dnd-collapsible-body {
+    scrollbar-width: none;
+}
+.dnd-panel .dnd-collapsible-body::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
 }
 .dnd-section-input-bar {
     position: sticky;
@@ -3603,6 +3637,29 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.dnd-spell-log-reaction-time {
+    display: inline-block;
+    min-width: 2.8em;
+    padding: 0 0.18em;
+    border-radius: 2px;
+    color: rgba(255, 204, 64, 0.72);
+    cursor: text;
+    outline: none;
+}
+.dnd-spell-log-reaction-time:hover,
+.dnd-spell-log-reaction-time:focus {
+    color: rgba(255, 214, 100, 0.95);
+    background: rgba(255, 170, 0, 0.10);
+    outline: 1px solid rgba(255, 170, 0, 0.22);
+}
+.dnd-spell-log-reaction-time.is-empty:empty::before {
+    content: attr(data-placeholder);
+    color: rgba(255, 204, 64, 0.38);
+    font-style: italic;
+}
+.dnd-spell-log-time-separator {
+    user-select: none;
+}
 .dnd-spell-log-manual-tag {
     display: inline-block;
     font-size: 0.78em;
@@ -3951,6 +4008,126 @@
     margin-top: 0.6em;
     padding-top: 0.6em;
     border-top: 1px solid var(--dnd-border);
+}
+
+/* Manual combat group editor */
+.dnd-modal-combat-groups {
+    width: min(94vw, 560px);
+    max-width: 560px;
+}
+.dnd-combat-groups-hint {
+    margin: 0 0 0.8em;
+    color: rgba(255,255,255,0.55);
+    font-size: 0.78em;
+    line-height: 1.4;
+}
+.dnd-combat-group-columns,
+.dnd-combat-group-row {
+    display: grid;
+    grid-template-columns: minmax(8em, 1fr) 4.25em 4.25em 2em;
+    gap: 0.4em;
+    align-items: center;
+}
+.dnd-combat-group-columns {
+    padding: 0 0.15em 0.3em;
+    color: rgba(255,255,255,0.4);
+    font-size: 0.68em;
+    font-weight: 600;
+    text-align: center;
+}
+.dnd-combat-group-columns span:first-child {
+    text-align: left;
+}
+.dnd-combat-groups-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4em;
+}
+.dnd-combat-group-name-wrap {
+    display: flex;
+    min-width: 0;
+    align-items: stretch;
+}
+.dnd-combat-group-name,
+.dnd-combat-group-count,
+.dnd-combat-group-attacks {
+    min-width: 0;
+    padding: 0.35em 0.45em;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid var(--dnd-border);
+    border-radius: 0.25em;
+    color: var(--dnd-text);
+    font-size: 0.82em;
+}
+.dnd-combat-group-name {
+    flex: 1;
+    border-radius: 0.25em 0 0 0.25em;
+}
+.dnd-combat-group-affix {
+    display: inline-flex;
+    min-width: 2em;
+    align-items: center;
+    justify-content: center;
+    padding: 0 0.35em;
+    border: 1px solid var(--dnd-border);
+    border-left: 0;
+    border-radius: 0 0.25em 0.25em 0;
+    background: rgba(255,255,255,0.025);
+    color: rgba(255,255,255,0.5);
+    font-size: 0.75em;
+    user-select: none;
+}
+.dnd-combat-group-count,
+.dnd-combat-group-attacks {
+    text-align: center;
+}
+.dnd-combat-group-name:focus,
+.dnd-combat-group-count:focus,
+.dnd-combat-group-attacks:focus {
+    outline: none;
+    border-color: rgba(255,255,255,0.25);
+    background: rgba(255,255,255,0.08);
+}
+.dnd-combat-group-remove {
+    width: 2em;
+    height: 2em;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: rgba(255,255,255,0.3);
+    cursor: pointer;
+}
+.dnd-combat-group-remove:hover {
+    color: #ef5350;
+}
+.dnd-combat-groups-empty {
+    padding: 1em;
+    border: 1px dashed var(--dnd-border);
+    border-radius: 0.3em;
+    color: rgba(255,255,255,0.4);
+    font-size: 0.8em;
+    text-align: center;
+}
+.dnd-combat-group-add {
+    margin-top: 0.65em;
+}
+.dnd-combat-groups-summary {
+    margin-top: 0.65em;
+    color: rgba(255,255,255,0.55);
+    font-size: 0.75em;
+    text-align: right;
+}
+.dnd-combat-groups-summary.dnd-combat-groups-over-limit {
+    color: #ef5350;
+}
+@media (max-width: 520px) {
+    .dnd-combat-group-columns {
+        display: none;
+    }
+    .dnd-combat-group-row {
+        grid-template-columns: minmax(7em, 1fr) 3.8em 3.8em 1.8em;
+        gap: 0.25em;
+    }
 }
 .dnd-btn-muted {
     opacity: 0.55;

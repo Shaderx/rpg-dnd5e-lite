@@ -36,9 +36,11 @@ export function disablePlotRoll() { extensionSettings.randomEventPlotRollEnabled
 
 const injected = promptModule.buildRandomEventSection(eventResult);
 assert.match(injected, /PLOT_Roll = 13/);
+assert.match(injected, /<plot_events>\nPLOT_Roll = 13\n<\/plot_events>/);
+assert.doesNotMatch(injected, /<random_world_event>[\s\S]*PLOT_Roll/);
 assert.equal(
     promptModule.buildRandomEventSection({ ...cooldownResult, severity: null }),
-    '<random_world_event>\nPLOT_Roll = 13\n</random_world_event>',
+    '<plot_events>\nPLOT_Roll = 13\n</plot_events>',
     'plot roll injection should persist when no random event occurs',
 );
 promptModule.disablePlotRoll();

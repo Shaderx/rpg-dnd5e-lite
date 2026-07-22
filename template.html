@@ -210,12 +210,12 @@
                     <div class="dnd-count-stack">
                         <div class="dnd-count-control dnd-count-control-ally" title="Number of ally d20 sets to roll">
                             <button id="dnd-ally-minus" class="dnd-count-btn">−</button>
-                            <span class="dnd-count-label"><span id="dnd-ally-count-val">1</span><span id="dnd-ally-count-unit"> Ally</span></span>
+                            <button type="button" id="dnd-ally-config" class="dnd-count-label dnd-count-config-btn" title="Configure named ally groups and attacks"><span id="dnd-ally-count-val">1</span><span id="dnd-ally-count-unit"> Ally</span></button>
                             <button id="dnd-ally-plus" class="dnd-count-btn">+</button>
                         </div>
                         <div class="dnd-count-control dnd-count-control-enemy" title="Number of enemy d20 sets to roll">
                             <button id="dnd-enemy-minus" class="dnd-count-btn">−</button>
-                            <span class="dnd-count-label"><span id="dnd-enemy-count-val">1</span><span id="dnd-enemy-count-unit"> Foe</span></span>
+                            <button type="button" id="dnd-enemy-config" class="dnd-count-label dnd-count-config-btn" title="Configure named foe groups and attacks"><span id="dnd-enemy-count-val">1</span><span id="dnd-enemy-count-unit"> Foe</span></button>
                             <button id="dnd-enemy-plus" class="dnd-count-btn">+</button>
                         </div>
                     </div>
@@ -542,7 +542,7 @@
             </label>
             <label class="dnd-toggle-label">
                 <input type="checkbox" id="dnd-setting-auto-long-rest" />
-                <span>Auto-detect long rests from date changes</span>
+                <span>Auto-detect long rests after date changes (6 AM+)</span>
             </label>
             <label class="dnd-toggle-label">
                 <input type="checkbox" id="dnd-setting-noncombat-dice" />
@@ -729,6 +729,31 @@
         <div class="dnd-modal-footer">
             <button id="dnd-event-threshold-reset" class="dnd-btn">Reset Defaults</button>
             <button id="dnd-event-threshold-save" class="dnd-btn dnd-btn-primary">Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- Manual Combat Group Editor -->
+<div id="dnd-combat-groups-popup" class="dnd-modal-overlay" style="display:none;">
+    <div class="dnd-modal dnd-modal-combat-groups">
+        <div class="dnd-modal-header">
+            <span id="dnd-combat-groups-title">Configure Foes</span>
+            <button class="dnd-modal-close" id="dnd-combat-groups-close"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="dnd-modal-body">
+            <p id="dnd-combat-groups-hint" class="dnd-combat-groups-hint"></p>
+            <div class="dnd-combat-group-columns" aria-hidden="true">
+                <span>Name</span><span>Count</span><span>Attacks</span><span></span>
+            </div>
+            <div id="dnd-combat-groups-list" class="dnd-combat-groups-list"></div>
+            <button type="button" id="dnd-combat-group-add" class="dnd-btn dnd-combat-group-add">
+                <i class="fa-solid fa-plus"></i> Add group
+            </button>
+            <div id="dnd-combat-groups-summary" class="dnd-combat-groups-summary"></div>
+        </div>
+        <div class="dnd-modal-footer">
+            <button id="dnd-combat-groups-cancel" class="dnd-btn">Cancel</button>
+            <button id="dnd-combat-groups-save" class="dnd-btn dnd-btn-primary">Save &amp; Enable Auto-Roll</button>
         </div>
     </div>
 </div>

@@ -6,6 +6,7 @@
 import { characterV1 } from '../core/state.js';
 import { computeCharacterStats } from '../features/character.js';
 import { ABILITY_KEYS, ABILITY_LABELS } from '../core/constants.js';
+import { buildLevelChoicePromptLines } from '../../features/levelChoicePrompt.js';
 
 /**
  * Build the <character> section for the consolidated game state injection.
@@ -195,6 +196,7 @@ export function buildCharacterSection() {
             lines.push(`Kensei Weapons: ${lcd.kenseiWeapons.join(', ')}`);
         }
     }
+    lines.push(...buildLevelChoicePromptLines(stats.levelChoiceDetails));
 
     // Companion / Familiar as sub-block within character
     if (stats.companion) {

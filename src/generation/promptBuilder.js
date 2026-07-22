@@ -240,10 +240,10 @@ export function buildActiveEffectsSection() {
 
     if (armedReactions.length > 0) {
         lines.push('');
-        lines.push('Prepared Reactions (ARMED — auto-trigger when conditions met, apply without asking player):');
+        lines.push('Prepared Reactions (ARMED — activation order sets priority; #1 is highest; trigger at most one without asking player):');
         for (const r of armedReactions) {
             const triggerStr = r.trigger ? `: ${r.trigger}` : '';
-            lines.push(`- ${r.name} [${r.level}]${triggerStr}`);
+            lines.push(`- [#${r.index}] ${r.name} [${r.level}]${triggerStr}`);
         }
     }
 
@@ -254,7 +254,7 @@ export function buildActiveEffectsSection() {
 function buildArmedReactionsList() {
     const armed = characterV2?.preparedReactions;
     if (!Array.isArray(armed) || armed.length === 0) return [];
-    return armed.map(name => {
+    return armed.map((name, index) => {
         const spell = resolveSpellForPrompt(name);
         if (!spell) return null;
         const condition = spell.time?.[0]?.condition;
@@ -264,7 +264,7 @@ function buildArmedReactionsList() {
         const lvl = spell.level === 0
             ? 'cantrip'
             : `${ordinal(spell.level)} level`;
-        return { name, level: lvl, trigger };
+        return { index: index + 1, name, level: lvl, trigger };
     }).filter(Boolean);
 }
 
@@ -1109,7 +1109,7 @@ export function buildCombatTacticsSection() {
 }
 
 /**
- * Build the <random_event> section.
+ * Build independent <plot_events> and <random_world_event> sections.
  * @param {object|null} eventResult - Result from rollRandomEvent()
  * @returns {string} Section content or empty string
  */
@@ -1122,18 +1122,17 @@ export function buildRandomEventSection(eventResult) {
     if (!severity && !includePlotRoll) return '';
 
     const lines = [];
-    lines.push('<random_world_event>');
-    if (severity) {
-        lines.push(`[d100: ${roll} | ${severity.label} | ${categoryMeta.label}]`);
-    }
     if (includePlotRoll) {
+        lines.push('<plot_events>');
         lines.push(`PLOT_Roll = ${plotRoll}`);
+        lines.push('</plot_events>');
     }
 
-    if (!severity) {
-        lines.push('</random_world_event>');
-        return lines.join('\n');
-    }
+    if (!severity) return lines.join('\n');
+
+    if (lines.length > 0) lines.push('');
+    lines.push('<random_world_event>');
+    lines.push(`[d100: ${roll} | ${severity.label} | ${categoryMeta.label}]`);
 
     lines.push('');
     lines.push(`<event_directive>${categoryMeta.directive}</event_directive>`);

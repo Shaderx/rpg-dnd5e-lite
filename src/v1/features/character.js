@@ -158,7 +158,7 @@ export function computeCharacterStats(char) {
     const featEffects = collectFeatEffects(char.asiChoices, char.originFeat, char.originFeatConfig, char.featData);
 
     // Gather level-choice effects (fighting styles, subclass selections, etc.)
-    const levelChoiceEffects = collectLevelChoiceEffects(char.levelChoices, classKey, char.subclassName, level);
+    const levelChoiceEffects = collectLevelChoiceEffects(char.levelChoices, classKey, char.subclassName, level, char.knownCantrips || []);
     const allChosenFeatures = [
         ...(char.chosenFeatures || []),
         ...levelChoiceEffects.chosenFeatures,
@@ -486,7 +486,25 @@ export function computeCharacterStats(char) {
         return opt?.label || id;
     });
 
+    const resolvedLevelChoices = [...levelChoiceEffects.choices];
+    if (effectiveDraconicElement && !resolvedLevelChoices.some(choice => choice.id === 'draconic-element')) {
+        const draconicDef = SUBCLASS_LEVEL_FEATURES[`${classKey}|${char.subclassName}`]
+            ?.find(feature => feature.id === 'draconic-element' && feature.level <= level);
+        const draconicOption = draconicDef?.options?.find(option => option.id === effectiveDraconicElement);
+        if (draconicDef && draconicOption) {
+            resolvedLevelChoices.push({
+                level: draconicDef.level,
+                id: draconicDef.id,
+                type: draconicDef.type,
+                label: draconicDef.label,
+                source: 'subclass',
+                selections: [{ id: draconicOption.id, label: draconicOption.label, desc: draconicOption.desc || '' }],
+            });
+        }
+    }
+
     const levelChoiceDetails = {
+        choices: resolvedLevelChoices,
         metamagic: resolveOptions(levelChoiceEffects.metamagic, METAMAGIC_OPTIONS),
         invocations: resolveOptions(levelChoiceEffects.invocations, ELDRITCH_INVOCATIONS),
         pactBoon: pactBoonObj,

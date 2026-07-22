@@ -142,7 +142,7 @@ export function setSpellInjectEnabled(val) { spellInjectEnabled = val; }
 export let sidekickSlotsEnabled = true;
 export function setSidekickSlotsEnabled(val) { sidekickSlotsEnabled = val; }
 
-// Per-chat flag: when true, date changes in assistant headers auto-insert long rest entries.
+// Per-chat flag: when true, date changes auto-insert a long rest once header time reaches 6 AM.
 export let autoLongRestEnabled = true;
 export function setAutoLongRestEnabled(val) { autoLongRestEnabled = val; }
 

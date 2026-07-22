@@ -88,6 +88,55 @@ assert.deepEqual(normalizeCombatAutomation({
     ],
 }).enemyGroups, [{ name: 'Remaining', count: 1, attacks: 1 }]);
 
+const diceSource = await readFile(new URL('../src/features/dice.js', import.meta.url), 'utf8');
+const manualGroupStart = diceSource.indexOf('export function validateAutomaticGroups');
+const manualGroupEnd = diceSource.indexOf('export function setCombatAutomationEnabled', manualGroupStart);
+assert.ok(manualGroupStart >= 0 && manualGroupEnd > manualGroupStart, 'manual group helpers should be present');
+const manualGroupModule = await import(`data:text/javascript;base64,${Buffer.from(`
+let combatAutomation = { enabled: false, enemyGroups: [], allyGroups: [] };
+const extensionSettings = { enemyCount: 1, allyCount: 2, lastDiceRoll: { stale: true } };
+function clearCurrentCombatSnapshots() {}
+function setPendingDiceRoll() {}
+function setCombatAutomation(value) { combatAutomation = JSON.parse(JSON.stringify(value)); }
+function saveCombatAutomation() {}
+function saveSettings() {}
+function updateDiceDisplay() {}
+let immediateSnapshot = null;
+function buildAutomaticCombatSnapshot(config, turnKey) { return { config: JSON.parse(JSON.stringify(config)), turnKey }; }
+function getOrCreateCurrentAutoSnapshot(factory) { immediateSnapshot ||= factory('manual-editor-turn'); return immediateSnapshot; }
+${diceSource.slice(manualGroupStart, manualGroupEnd)}
+export function testManualState() { return combatAutomation; }
+export function testImmediateSnapshot() { return immediateSnapshot; }
+`).toString('base64')}`);
+
+assert.deepEqual(
+    manualGroupModule.validateAutomaticGroups('enemy', [{ name: ' Troll<> ', count: 2, attacks: 3 }]),
+    [{ name: 'Troll', count: 2, attacks: 3 }],
+);
+assert.throws(
+    () => manualGroupModule.validateAutomaticGroups('ally', [{ name: 'Guard', count: 8, attacks: 8 }]),
+    /32-set limit/,
+);
+manualGroupModule.configureAutomaticGroups('enemy', [{ name: 'Troll', count: 2, attacks: 3 }]);
+assert.deepEqual(manualGroupModule.testManualState(), {
+    enabled: true,
+    enemyGroups: [{ name: 'Troll', count: 2, attacks: 3 }],
+    allyGroups: [{ name: 'Ally', count: 2, attacks: 1 }],
+});
+assert.deepEqual(manualGroupModule.testImmediateSnapshot(), {
+    turnKey: 'manual-editor-turn',
+    config: manualGroupModule.testManualState(),
+});
+
+const templateSource = await readFile(new URL('../template.html', import.meta.url), 'utf8');
+assert.ok(templateSource.includes('id="dnd-enemy-config"'));
+assert.ok(templateSource.includes('id="dnd-ally-config"'));
+assert.ok(templateSource.includes('id="dnd-combat-groups-popup"'));
+const indexSource = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+assert.ok(indexSource.includes("openCombatGroupEditor('enemy')"));
+assert.ok(indexSource.includes("openCombatGroupEditor('ally')"));
+assert.ok(indexSource.includes('dnd-combat-group-affix'));
+
 const controllerSource = await readFile(new URL('../src/features/combatAutomation.js', import.meta.url), 'utf8');
 const testableControllerSource = `
 let fakeContext = { chatId: 'chat-a', characterId: 'char-a', chat: [
@@ -147,8 +196,8 @@ const characterSectionIndex = injectorSource.indexOf("if (extensionSettings.mode
 assert.ok(rosterSectionIndex >= 0 && characterSectionIndex > rosterSectionIndex);
 
 const toolPromptSource = await readFile(new URL('../src/v2/generation/promptBuilder.js', import.meta.url), 'utf8');
-assert.ok(toolPromptSource.includes('quests, inventory, or combat tracking'));
-assert.ok(toolPromptSource.includes('quest, inventory, combat'));
+assert.ok(toolPromptSource.includes('quests, inventory, combat tracking, or an armed reaction spell log'));
+assert.ok(toolPromptSource.includes('quest, inventory, combat, reaction'));
 assert.ok(toolPromptSource.includes('sidekick_inventory'));
 
 console.log('combatAutomation validation: all assertions passed');

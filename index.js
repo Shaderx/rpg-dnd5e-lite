@@ -21,7 +21,7 @@ import { renderQuests, addQuestFromInput } from './src/rendering/quests.js';
 import { renderInventory, addInventoryItemFromInput } from './src/rendering/inventory.js';
 import { renderSpellLog, addSpellFromInput, addRestFromButton, addShortRestFromButton, addDispelFromButton, addDropConcFromButton, hardRefreshSpellLogFromButton } from './src/rendering/spellLog.js';
 import { refreshSpellLog, hardRefreshSpellLog } from './src/features/spellTracker.js';
-import { rollD20, updateDiceDisplay, clearDiceRoll, clearLegacyDiceRoll, addDamageDie, removeDamageDie, updateDamageDisplay, clearDamageRoll, toggleModifier, updateModifierDisplay, updatePlayerCountLabel, updateAllyCountLabel, updateEnemyCountLabel, renderModifierButtons, toggleCombatAutomation, adjustAutomaticGroupCount } from './src/features/dice.js';
+import { rollD20, updateDiceDisplay, clearDiceRoll, clearLegacyDiceRoll, addDamageDie, removeDamageDie, updateDamageDisplay, clearDamageRoll, toggleModifier, updateModifierDisplay, updatePlayerCountLabel, updateAllyCountLabel, updateEnemyCountLabel, renderModifierButtons, toggleCombatAutomation, adjustAutomaticGroupCount, configureAutomaticGroups } from './src/features/dice.js';
 import { refreshHeaderFromChat, updateHeaderFromMessage } from './src/features/headerParser.js';
 import { updateStripWidgets, updateHeaderWidgets, getOmniWidgetSizes, DEFAULT_OMNI_WIDGET_SIZES, updateMinimap, openBgZoomModal, setupBgZoomInteractions, teardownBgZoomInteractions } from './src/ui/desktop.js';
 import { setupMobileFab } from './src/ui/mobile.js';
@@ -362,6 +362,10 @@ function escHtml(str) {
     const d = document.createElement('div');
     d.textContent = str;
     return d.innerHTML;
+}
+
+function escAttr(str) {
+    return escHtml(String(str)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 let _skEditId = null;
@@ -2563,6 +2567,100 @@ function updateNonCombatDiceDisplay() {
     $panelTag.addClass('dnd-noncombat-active');
 }
 
+// ─── Manual combat group editor ─────────────────────────────
+
+let combatGroupEditorSide = 'enemy';
+
+function getCombatGroupEditorLimits(side) {
+    return side === 'enemy'
+        ? { label: 'Foes', singular: 'Enemy', maxCount: 16, maxSets: 64 }
+        : { label: 'Allies', singular: 'Ally', maxCount: 8, maxSets: 32 };
+}
+
+function getCombatGroupsForEditor(side) {
+    if (combatAutomation.enabled) {
+        const groups = side === 'enemy' ? combatAutomation.enemyGroups : combatAutomation.allyGroups;
+        return groups.map(group => ({ ...group }));
+    }
+    const limits = getCombatGroupEditorLimits(side);
+    const settingCount = side === 'enemy' ? extensionSettings.enemyCount : extensionSettings.allyCount;
+    const count = Math.min(limits.maxCount, Math.max(0, settingCount ?? 1));
+    return count > 0 ? [{ name: limits.singular, count, attacks: 1 }] : [];
+}
+
+function buildCombatGroupEditorRow(group = {}) {
+    const limits = getCombatGroupEditorLimits(combatGroupEditorSide);
+    const count = Number.isInteger(group.count) ? group.count : 1;
+    const attacks = Number.isInteger(group.attacks) ? group.attacks : 1;
+    const name = group.name || limits.singular;
+    const affix = count > 1 ? `×${count}` : '';
+    return `<div class="dnd-combat-group-row">
+        <div class="dnd-combat-group-name-wrap">
+            <input class="dnd-combat-group-name" type="text" maxlength="40" value="${escAttr(name)}" aria-label="Group name" />
+            <span class="dnd-combat-group-affix" aria-label="Generated multiplicity">${affix}</span>
+        </div>
+        <input class="dnd-combat-group-count" type="number" min="1" max="${limits.maxCount}" step="1" value="${count}" aria-label="Creature count" />
+        <input class="dnd-combat-group-attacks" type="number" min="1" max="8" step="1" value="${attacks}" aria-label="Attacks per creature" />
+        <button type="button" class="dnd-combat-group-remove" title="Remove group"><i class="fa-solid fa-trash-can"></i></button>
+    </div>`;
+}
+
+function updateCombatGroupEditorSummary() {
+    const limits = getCombatGroupEditorLimits(combatGroupEditorSide);
+    let creatures = 0;
+    let sets = 0;
+    const labels = [];
+
+    $('#dnd-combat-groups-list .dnd-combat-group-row').each(function () {
+        const name = String($(this).find('.dnd-combat-group-name').val() || limits.singular).trim() || limits.singular;
+        const count = parseInt(String($(this).find('.dnd-combat-group-count').val()), 10) || 0;
+        const attacks = parseInt(String($(this).find('.dnd-combat-group-attacks').val()), 10) || 0;
+        $(this).find('.dnd-combat-group-affix').text(count > 1 ? `×${count}` : '');
+        labels.push(`${name}${count > 1 ? `×${count}` : ''}`);
+        creatures += count;
+        sets += count * attacks;
+    });
+
+    const groupText = labels.length > 0 ? labels.join(', ') : 'No groups';
+    $('#dnd-combat-groups-summary')
+        .text(`${groupText} · ${creatures} creatures · ${sets}/${limits.maxSets} roll sets`)
+        .toggleClass('dnd-combat-groups-over-limit', sets > limits.maxSets);
+}
+
+function renderCombatGroupEditorRows(groups) {
+    const $list = $('#dnd-combat-groups-list');
+    if (!groups.length) {
+        $list.html('<div class="dnd-combat-groups-empty">No groups configured. Add one below, or save to roll none for this side.</div>');
+    } else {
+        $list.html(groups.map(group => buildCombatGroupEditorRow(group)).join(''));
+    }
+    updateCombatGroupEditorSummary();
+}
+
+function openCombatGroupEditor(side) {
+    combatGroupEditorSide = side === 'ally' ? 'ally' : 'enemy';
+    const limits = getCombatGroupEditorLimits(combatGroupEditorSide);
+    $('#dnd-combat-groups-title').text(`Configure ${limits.label}`);
+    $('#dnd-combat-groups-hint').text(
+        `Each creature gets the listed number of attack sets. Names such as Troll×2 are generated from the editable base name and count. Limit: ${limits.maxSets} total roll sets.`,
+    );
+    $('#dnd-combat-groups-save').text(combatAutomation.enabled ? 'Save Groups' : 'Save & Enable Auto-Roll');
+    renderCombatGroupEditorRows(getCombatGroupsForEditor(combatGroupEditorSide));
+    $('#dnd-combat-groups-popup').css('display', 'flex');
+}
+
+function readCombatGroupEditorRows() {
+    const groups = [];
+    $('#dnd-combat-groups-list .dnd-combat-group-row').each(function () {
+        groups.push({
+            name: String($(this).find('.dnd-combat-group-name').val() || '').trim(),
+            count: Number($(this).find('.dnd-combat-group-count').val()),
+            attacks: Number($(this).find('.dnd-combat-group-attacks').val()),
+        });
+    });
+    return groups;
+}
+
 // ─── Threshold modal ────────────────────────────────────────
 
 function openThresholdModal() {
@@ -3225,6 +3323,50 @@ async function initUI() {
         updatePlayerCountLabel();
     });
     updatePlayerCountLabel();
+
+    // Named combat group editors — same group shape as the V2 combat tool.
+    $('#dnd-ally-config').on('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        openCombatGroupEditor('ally');
+    });
+    $('#dnd-enemy-config').on('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        openCombatGroupEditor('enemy');
+    });
+    $('#dnd-combat-groups-close, #dnd-combat-groups-cancel').on('click', () => {
+        $('#dnd-combat-groups-popup').hide();
+    });
+    $('#dnd-combat-group-add').on('click', () => {
+        const $list = $('#dnd-combat-groups-list');
+        $list.find('.dnd-combat-groups-empty').remove();
+        $list.append(buildCombatGroupEditorRow());
+        updateCombatGroupEditorSummary();
+        $list.find('.dnd-combat-group-name').last().trigger('focus').trigger('select');
+    });
+    $('#dnd-combat-groups-list')
+        .on('input', '.dnd-combat-group-name, .dnd-combat-group-count, .dnd-combat-group-attacks', updateCombatGroupEditorSummary)
+        .on('click', '.dnd-combat-group-remove', function () {
+            $(this).closest('.dnd-combat-group-row').remove();
+            if (!$('#dnd-combat-groups-list .dnd-combat-group-row').length) {
+                renderCombatGroupEditorRows([]);
+            } else {
+                updateCombatGroupEditorSummary();
+            }
+        });
+    $('#dnd-combat-groups-save').on('click', () => {
+        try {
+            const groups = readCombatGroupEditorRows();
+            configureAutomaticGroups(combatGroupEditorSide, groups);
+            $('#dnd-combat-groups-popup').hide();
+            updateStripWidgets();
+            const label = combatGroupEditorSide === 'enemy' ? 'Foe' : 'Ally';
+            toastr.success(`${label} roll groups saved`);
+        } catch (error) {
+            toastr.error(error?.message || 'Invalid combat group configuration');
+        }
+    });
 
     // Ally count +/- controls (clamped 0–8)
     $('#dnd-ally-minus').on('click', () => {
@@ -4080,7 +4222,8 @@ function populateDebugModules() {
             'src/v2/rendering/migration.js',
             'src/v2/generation/promptBuilder.js', 'src/v2/generation/characterPrompt.js',
             'src/v2/tools/inlineParser.js', 'src/v2/tools/inventoryTool.js',
-            'src/v2/tools/questTool.js', 'src/v2/data/sources.js',
+            'src/v2/tools/questTool.js', 'src/v2/tools/reactionTool.js',
+            'src/v2/data/sources.js',
         ];
         for (const m of knownModules) collected.add(m);
 

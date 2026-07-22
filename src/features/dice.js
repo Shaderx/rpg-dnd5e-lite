@@ -24,6 +24,7 @@ import {
     clearCurrentSnapshotPlayerSlice,
     getCurrentAutoSnapshot,
     getCurrentPlayerSlice,
+    getOrCreateCurrentAutoSnapshot,
     mergeCurrentCombatSnapshot,
     setCurrentPlayerSlice,
 } from './combatAutomation.js';
@@ -561,6 +562,71 @@ export function adjustAutomaticGroupCount(side, delta) {
     saveCombatAutomation(next);
     updateDiceDisplay();
     return true;
+}
+
+/**
+ * Validate and normalize the same grouped combat-roll shape accepted by the
+ * V2 combat tool. The manual editor uses this before replacing one side.
+ */
+export function validateAutomaticGroups(side, groups) {
+    if (side !== 'enemy' && side !== 'ally') throw new Error('side must be "enemy" or "ally"');
+    if (!Array.isArray(groups)) throw new Error(`${side} groups must be an array`);
+
+    const fallback = side === 'enemy' ? 'Enemy' : 'Ally';
+    const maxCount = side === 'enemy' ? 16 : 8;
+    const maxSets = side === 'enemy' ? 64 : 32;
+    const normalized = groups.map(group => {
+        if (!group || typeof group !== 'object' || Array.isArray(group)) {
+            throw new Error(`${side} group must be an object`);
+        }
+        if (!Number.isInteger(group.count) || group.count < 1 || group.count > maxCount) {
+            throw new Error(`${side} count must be an integer from 1 to ${maxCount}`);
+        }
+        if (!Number.isInteger(group.attacks) || group.attacks < 1 || group.attacks > 8) {
+            throw new Error(`${side} attacks must be an integer from 1 to 8`);
+        }
+        const name = typeof group.name === 'string'
+            ? group.name.replace(/[\x00-\x1f\x7f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40)
+            : '';
+        return { name: name || fallback, count: group.count, attacks: group.attacks };
+    });
+
+    const sets = normalized.reduce((sum, group) => sum + group.count * group.attacks, 0);
+    if (sets > maxSets) throw new Error(`${side} groups exceed the ${maxSets}-set limit`);
+    return normalized;
+}
+
+/** Replace one automatic side with named groups, preserving the other side. */
+export function configureAutomaticGroups(side, groups) {
+    const field = side === 'enemy' ? 'enemyGroups' : 'allyGroups';
+    const otherSide = side === 'enemy' ? 'ally' : 'enemy';
+    const otherField = otherSide === 'enemy' ? 'enemyGroups' : 'allyGroups';
+    const normalized = validateAutomaticGroups(side, groups);
+
+    let otherGroups = combatAutomation[otherField].map(group => ({ ...group }));
+    if (!combatAutomation.enabled) {
+        const fallback = otherSide === 'enemy' ? 'Enemy' : 'Ally';
+        const maxCount = otherSide === 'enemy' ? 16 : 8;
+        const settingKey = otherSide === 'enemy' ? 'enemyCount' : 'allyCount';
+        const count = Math.min(maxCount, Math.max(0, extensionSettings[settingKey] ?? 1));
+        otherGroups = count > 0 ? [{ name: fallback, count, attacks: 1 }] : [];
+    }
+
+    const next = {
+        enabled: true,
+        [field]: normalized,
+        [otherField]: otherGroups,
+    };
+    clearCurrentCombatSnapshots();
+    extensionSettings.lastDiceRoll = null;
+    setPendingDiceRoll(null);
+    setCombatAutomation(next);
+    saveCombatAutomation(next);
+    saveSettings();
+    getOrCreateCurrentAutoSnapshot(turnKey =>
+        buildAutomaticCombatSnapshot(combatAutomation, turnKey));
+    updateDiceDisplay();
+    return next;
 }
 
 export function setCombatAutomationEnabled(enabled) {

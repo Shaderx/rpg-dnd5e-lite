@@ -11,6 +11,7 @@ import { ABILITY_KEYS, ABILITY_LABELS } from '../core/constants.js';
 import { v2Companions } from '../core/state.js';
 import { extensionSettings, spellLog, spellInjectEnabled } from '../../core/state.js';
 import { compressCombatNote } from '../../generation/compress.js';
+import { buildLevelChoicePromptLines } from '../../features/levelChoicePrompt.js';
 
 /**
  * Build the V2 <character> section for the consolidated game state injection.
@@ -201,6 +202,7 @@ export function buildV2CharacterSection(options = {}) {
             lines.push(`Kensei Weapons: ${lcd.kenseiWeapons.join(', ')}`);
         }
     }
+    lines.push(...buildLevelChoicePromptLines(stats.levelChoiceDetails));
 
     // Companion / Familiar — skip if V2 companion module is active (injected via <companion> tag)
     const hasV2Companion = extensionSettings.v2Enabled && v2Companions?.some(c => c.enabled);

@@ -30,6 +30,18 @@ function formatTimestamp(entry) {
     return parts.length > 0 ? parts.join(' \u2014 ') : '';
 }
 
+function buildTimestampHtml(entry, index) {
+    if (!entry._reaction) {
+        const timestamp = formatTimestamp(entry);
+        return timestamp ? escapeHtml(timestamp) : '';
+    }
+
+    const time = entry.time ? escapeHtml(entry.time) : '';
+    const date = entry.date ? escapeHtml(entry.date) : '';
+    const separator = date ? '<span class="dnd-spell-log-time-separator"> \u2014 </span>' : '';
+    return `<span class="dnd-spell-log-reaction-time${time ? '' : ' is-empty'}" contenteditable="true" data-reaction-time-idx="${index}" data-placeholder="set time" title="Edit reaction time">${time}</span>${separator}${date}`;
+}
+
 /**
  * Render the spell log inside #dnd-spell-log-list.
  */
@@ -108,7 +120,7 @@ export function renderSpellLog() {
             }
             label = `${present} <strong>${escapeHtml(entry.spell)}</strong>${elementTag}${detailStr}`;
         }
-        const timestamp = formatTimestamp(entry);
+        const timestampHtml = buildTimestampHtml(entry, i);
         const manualTag = entry._manual ? '<span class="dnd-spell-log-manual-tag">manual</span>' : '';
 
         html += `<div class="dnd-spell-log-item ${typeClass}" data-idx="${i}" draggable="true">
@@ -116,7 +128,7 @@ export function renderSpellLog() {
             <div class="dnd-spell-log-icon ${iconClass}"><i class="fa-solid ${icon}"></i></div>
             <div class="dnd-spell-log-body">
                 <span class="dnd-spell-log-name-line"><span class="dnd-spell-log-name" contenteditable="true" data-idx="${i}">${label}</span>${statusBadge}</span>
-                <span class="dnd-spell-log-timestamp">${timestamp ? escapeHtml(timestamp) : ''}${manualTag}</span>
+                <span class="dnd-spell-log-timestamp">${timestampHtml}${manualTag}</span>
             </div>
             <button class="dnd-spell-log-delete" data-idx="${i}" title="Delete entry">
                 <i class="fa-solid fa-xmark"></i>
@@ -177,6 +189,32 @@ function bindSpellLogEvents(container) {
             if (e.key === 'Enter') {
                 e.preventDefault();
                 el.blur();
+            }
+        });
+    });
+
+    container.querySelectorAll('[data-reaction-time-idx]').forEach(el => {
+        el.addEventListener('blur', () => {
+            const idx = parseInt(el.dataset.reactionTimeIdx);
+            const entry = spellLog[idx];
+            if (!entry?._reaction) return;
+            const newTime = el.textContent
+                .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .slice(0, 80);
+            entry.time = newTime || null;
+            entry._edited = true;
+            persist();
+            renderSpellLog();
+        });
+        el.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                el.blur();
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                renderSpellLog();
             }
         });
     });
