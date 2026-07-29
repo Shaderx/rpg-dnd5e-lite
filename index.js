@@ -3576,7 +3576,7 @@ async function initUI() {
     $('#dnd-v1-character-edit').on('click', (e) => {
         e.stopPropagation();
         if (extensionSettings.mode === 'v2') {
-            openV2ConfigModal(characterV2?.id || null);
+            openV2ConfigModal(characterV2?.id || null, false, e.shiftKey);
         } else {
             if (characterV1) openV1ConfigModal(characterV1.id);
             else openV1ConfigModal(null);
